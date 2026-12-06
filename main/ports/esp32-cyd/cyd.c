@@ -564,8 +564,30 @@ void run_menu(bool wait_forever)
 // ----------------------------------------------------------------------------
 // Boot sequence
 // ----------------------------------------------------------------------------
+// What the "ROMS NOT FOUND" screen also tells (rom/romfs_sd.c): the heap at
+// boot and the allocations that failed (the usual cause of "(unknown)").
+static size_t boot_free, boot_block, failed_size;
+static unsigned failed_count;
+static void alloc_failed(size_t size, uint32_t caps, const char *fn)
+{
+    (void)caps, (void)fn;
+    if (size > failed_size) failed_size = size;
+    failed_count++;
+}
+
+void cyd_board_status(char *buf, size_t n)
+{
+    int k = snprintf(buf, n, "boot heap: %u free, %u in one block", (unsigned)boot_free, (unsigned)boot_block);
+    if (failed_count && k > 0 && (size_t)k < n)
+        snprintf(buf + k, n - (size_t)k, "\nOUT OF MEMORY: %u allocations failed,\nthe biggest %u bytes", failed_count,
+                 (unsigned)failed_size);
+}
+
 void cyd_boot(const cyd_game_t *g)
 {
+    boot_free = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    boot_block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+    heap_caps_register_failed_alloc_callback(alloc_failed);
     game = g;
     esp_err_t e = nvs_flash_init();
     if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {

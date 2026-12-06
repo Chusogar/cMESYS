@@ -22,6 +22,9 @@ static bool ready(void)
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #endif
+// (the CYD: the heap at boot, the allocations that failed)
+void cyd_board_status(char *buf, size_t n) __attribute__((weak));
+
 void romfs_board_status(char *buf, size_t n)
 {
     const char *e = ql_sd_error();
@@ -33,6 +36,13 @@ void romfs_board_status(char *buf, size_t n)
 #else
     (void)k;
 #endif
+    if (cyd_board_status) {
+        size_t at = strlen(buf);
+        if (at + 2 < n) {
+            buf[at++] = '\n';
+            cyd_board_status(buf + at, n - at);
+        }
+    }
 }
 
 // --- the ROM pack: ROM files (MAME's .zips) put into the firmware image, in
