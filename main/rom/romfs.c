@@ -199,7 +199,7 @@ char *romfs_describe(char *buf, size_t n, int cols)
         add_wrapped(buf, n, cols, "/");
     }
     if (romfs_board_status) {
-        char st[160];
+        char st[320];
         romfs_board_status(st, sizeof st);
         add_wrapped(buf, n, cols, "\n\n");
         add_wrapped(buf, n, cols, st);
