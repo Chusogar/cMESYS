@@ -630,9 +630,8 @@ void cyd_boot(const cyd_game_t *g)
     gpio_config(&bb);
     // BOOT held at power-on: the ROM images in the flash are built again
     ri_rebuild = gpio_get_level(PIN_BOOT_BTN) == 0;
-    // The microSD now, while the heap is whole: the machines allocate their
-    // memory before they read their ROMs, and mounting needs some of it.
-    ql_sd_mount();
+    // (the microSD is mounted when first read: mounting it here took ~20 KB
+    // out of the heap's largest block, which Double Dragon's 116 KB needs)
 }
 
 static bool display_started;
