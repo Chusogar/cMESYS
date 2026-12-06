@@ -1,5 +1,6 @@
 // romfs.c - the ROMs of a machine from storage (see romfs.h).
 #include "romfs.h"
+#include "romimg.h"
 #include "../machine/zx_inflate.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -757,13 +758,40 @@ uint8_t *romfs_get_any(const char *const *sets, const romfs_cand *c, uint32_t *l
     return NULL;
 }
 
+typedef struct { romimg *img; uint32_t size; } img_ctx;
+static void img_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    img_ctx *c = (img_ctx *)u;
+    if (off >= c->size) return;
+    ri_write(c->img, off, p, n < c->size - off ? n : c->size - off);
+}
+
 bool romfs_fill(const char *const *sets, const romfs_entry *e, int n)
 {
     bool ok = true;
     char first[sizeof err] = "";
     err[0] = 0;
+    // On the boards without PSRAM the ROMs go to the flash (romimg.h), read in
+    // place as the ROMs built in were: no RAM for them
+    ri_game(sets && sets[0] ? sets[0] : "romfs");
+    const bool flash = ri_flash();
     for (int i = 0; i < n; i++) {
         if (*e[i].ptr) continue;                 // compiled in
+        if (flash) {
+            romimg r;
+            const char *nm = e[i].cands && e[i].cands->name ? e[i].cands->name : "rom";
+            bool got = !ri_begin(&r, nm, e[i].size, 0xff) && ri_cached(&r);
+            for (const romfs_cand *k = e[i].cands; !got && k && k->name; k++) {
+                img_ctx ic = {&r, e[i].size};
+                got = romfs_stream(sets, k->name, k->crc, 0, img_sink, &ic);
+                if (got) fprintf(stderr, "romfs: %s <- %s (flash)\n", sets && sets[0] ? sets[0] : "", k->name);
+            }
+            const uint8_t *p = ri_finish(&r, got);
+            if (p) {
+                *e[i].ptr = (uint8_t *)p;
+                continue;
+            }
+        } else {
         uint32_t len = 0;
         const char *found = NULL;
         uint8_t *b = romfs_get_any(sets, e[i].cands, &len, &found);
@@ -780,6 +808,7 @@ bool romfs_fill(const char *const *sets, const romfs_entry *e, int n)
             fprintf(stderr, "romfs: %s <- %s\n", sets && sets[0] ? sets[0] : "", found);
             *e[i].ptr = b;
             continue;
+        }
         }
         if (e[i].required && ok) {
             ok = false;

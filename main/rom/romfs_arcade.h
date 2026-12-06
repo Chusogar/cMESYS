@@ -76,6 +76,34 @@ static inline bool ri_file_any(romimg *img, const char *const *sets, const romfs
     return false;
 }
 
+// A ROM as an image of its own (no RAM on the boards: read in place, as the
+// ROMs built in were); *ok goes false when it is missing.
+static inline const uint8_t *ri_rom(const char *img, const char *const *sets, const char *name, uint32_t size,
+                                    uint32_t crc, bool *ok)
+{
+    romimg r;
+    ri_begin(&r, img, size, 0);
+    *ok = *ok && ri_file(&r, sets, name, size, crc, 0, 1, 0);
+    const uint8_t *p = ri_finish(&r, *ok);
+    if (!p) *ok = false;
+    return p;
+}
+
+// A file streamed through a mapping of its byte offsets into an image.
+typedef struct { romimg *img; uint32_t (*map)(uint32_t at, uint32_t arg); uint32_t arg; } ra_map_ctx;
+static inline void ra_map_sink(void *u, uint32_t at, const uint8_t *p, uint32_t n)
+{
+    ra_map_ctx *c = (ra_map_ctx *)u;
+    for (uint32_t i = 0; i < n; i++) ri_set(c->img, c->map(at + i, c->arg), p[i]);
+}
+static inline bool ri_file_map(romimg *img, const char *const *sets, const char *name, uint32_t size, uint32_t crc,
+                               uint32_t (*map)(uint32_t at, uint32_t arg), uint32_t arg)
+{
+    if (ri_cached(img)) return true;
+    ra_map_ctx c = {img, map, arg};
+    return romfs_stream(sets, name, crc, size, ra_map_sink, &c);
+}
+
 // A small ROM kept in the RAM, or NULL; *ok goes false when it is missing.
 static inline uint8_t *ra_small(const char *const *sets, const char *name, uint32_t size, uint32_t crc, bool *ok)
 {

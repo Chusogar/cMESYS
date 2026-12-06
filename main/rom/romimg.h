@@ -26,7 +26,7 @@ typedef struct {
     bool cached, err;
 } romimg;
 
-// The game whose images follow (resets the slots of this boot).
+// The game whose images follow (a new game: the slots of this boot start over).
 void ri_game(const char *id);
 // true: to be filled (fill: the initial byte); false: already there (cached),
 // or no room (ri_end says).
@@ -42,6 +42,8 @@ const uint8_t *ri_end(romimg *r);
 const uint8_t *ri_finish(romimg *r, bool ok);
 // Done with an image from ri_end (the RAM ones are freed; the flash stays).
 void ri_free(const void *p);
+// Whether the images go to the flash (after ri_game).
+bool ri_flash(void);
 // For a loader: every image of this boot so far was already there.
 bool ri_cached(const romimg *r);
 // Start over on this boot (the CYD: BOOT held at power-on).

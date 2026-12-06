@@ -7,17 +7,15 @@
 static const char *const sets[] = {"gauntlet", NULL};
 
 // 136037-xxxx: the 68010's two lanes, the halves swapped (ROM_LOAD at +$8000, ROM_CONTINUE at +0)
+static uint32_t pair_map(uint32_t at, uint32_t arg)       // arg: base | odd
+{
+    const uint32_t base = arg & ~1u, odd = arg & 1;
+    return at < 0x4000 ? base + 0x8000 + 2 * at + odd : base + 2 * (at - 0x4000) + odd;
+}
+
 static bool prog_pair(romimg *prog, uint32_t base, const char *name, uint32_t crc, int odd)
 {
-    if (ri_cached(prog)) return true;
-    uint8_t *r = ra_get(sets, name, 0x8000, crc);
-    if (!r) return false;
-    for (uint32_t i = 0; i < 0x4000; i++) {
-        ri_set(prog, base + 0x8000 + 2 * i + odd, r[i]);
-        ri_set(prog, base + 2 * i + odd, r[0x4000 + i]);
-    }
-    free(r);
-    return true;
+    return ri_file_map(prog, sets, name, 0x8000, crc, pair_map, base | (uint32_t)odd);
 }
 
 bool gt_roms_get(gt_roms *r)
@@ -34,7 +32,7 @@ bool gt_roms_get(gt_roms *r)
     fill |= ri_begin(&snd, "sound", 0xc000, 0);
     fill |= ri_begin(&tile, "tiles", 0x2000 * 8 * 4, 0);
     bool ok = true;
-    uint8_t *chars = ra_small(sets, "136037-104.6p", 0x4000, 0x6c276a1d, &ok);
+    const uint8_t *chars = ri_rom("chars", sets, "136037-104.6p", 0x4000, 0x6c276a1d, &ok);
     if (ok && fill) {
         ok = prog_pair(&prog, 0x00000, "136037-1307.9a", 0x46fe8743, 0) &&
              prog_pair(&prog, 0x00000, "136037-1308.9b", 0x276e15c4, 1) &&
@@ -69,6 +67,6 @@ bool gt_roms_get(gt_roms *r)
     r->chars = chars;
     if (ok && r->main && r->sound && r->tiles) return true;
     ra_no_room(sets);
-    free(chars);
+    ri_free(chars);
     return false;
 }
