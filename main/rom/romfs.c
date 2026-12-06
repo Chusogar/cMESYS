@@ -181,6 +181,9 @@ static void add_wrapped(char *buf, size_t n, int cols, const char *text)
     buf[at] = 0;
 }
 
+// (the boards: whether the card is mounted, the heap)
+void romfs_board_status(char *buf, size_t n) __attribute__((weak));
+
 char *romfs_describe(char *buf, size_t n, int cols)
 {
     if (!n) return buf;
@@ -188,12 +191,18 @@ char *romfs_describe(char *buf, size_t n, int cols)
     if (cols < 16) cols = 16;
     add_wrapped(buf, n, cols, "ROMS NOT FOUND\n\n");
     add_wrapped(buf, n, cols, err[0] ? err : "(unknown)");
-    add_wrapped(buf, n, cols, "\n\nLooked for <set>/<file>, <set>.zip\nand <set>/*.zip in:");
+    add_wrapped(buf, n, cols, "\n\nLooked for <set>/<file>, <set>.zip,\n<set>/*.zip, and loose files and\n.zips in:");
     defaults();
     for (int i = 0; i < ndirs; i++) {
         add_wrapped(buf, n, cols, "\n ");
         add_wrapped(buf, n, cols, dirs[i][0] ? dirs[i] : "(root)");
         add_wrapped(buf, n, cols, "/");
+    }
+    if (romfs_board_status) {
+        char st[160];
+        romfs_board_status(st, sizeof st);
+        add_wrapped(buf, n, cols, "\n\n");
+        add_wrapped(buf, n, cols, st);
     }
     return buf;
 }
@@ -233,10 +242,25 @@ static bool zip_dir(const char *path)
     void *h = f->open(path, &size);
     if (!h) return false;
     bool ok = false;
-    uint32_t tail = size < 65557 ? size : 65557;
+    // the end record: in the last 22 bytes unless the .zip has a comment; the
+    // whole 64 KB window only then (the boards have little heap to spare)
+    uint32_t tail = size < 1024 ? size : 1024;
     uint8_t *t = tail >= 22 ? (uint8_t *)malloc(tail) : NULL;
     uint8_t *cd = NULL;
     if (t && f->read(h, size - tail, t, tail)) {
+        bool found = false;
+        for (int i = (int)tail - 22; i >= 0 && !found; i--) found = rd32(t + i) == 0x06054b50;
+        if (!found && size > tail) {
+            free(t);
+            tail = size < 65557 ? size : 65557;
+            t = (uint8_t *)malloc(tail);
+            if (t && !f->read(h, size - tail, t, tail)) {
+                free(t);
+                t = NULL;
+            }
+        }
+    }
+    if (t) {
         for (int i = (int)tail - 22; i >= 0; i--) {
             if (rd32(t + i) != 0x06054b50) continue;
             uint32_t count = rd16(t + i + 10), cd_size = rd32(t + i + 12), cd_off = rd32(t + i + 16);
@@ -459,6 +483,60 @@ static void defaults(void)
     if (!ndirs) romfs_default_dirs(NULL);
 }
 
+// --- the loose search: roms/<file>, then every roms/*.zip --------------------
+typedef struct {
+    const char *dir, *name;
+    uint32_t crc, size, len;
+    uint8_t *found;
+} loose_ctx;
+
+static bool loose_ok(loose_ctx *c, uint8_t *b, uint32_t n)
+{
+    if (b && (!c->crc || romfs_crc32(0, b, n) == c->crc) && (!c->size || n == c->size)) {
+        c->found = b;
+        c->len = n;
+        return true;
+    }
+    free(b);
+    return false;
+}
+
+static void loose_zip(void *user, const char *zip)
+{
+    loose_ctx *c = (loose_ctx *)user;
+    size_t l = strlen(zip);
+    if (c->found || l <= 4 || !same_name(zip + l - 4, ".zip")) return;
+    char zp[PATH_MAX_];
+    join(zp, c->dir, "", zip);
+    if (!zip_dir(zp)) return;
+    for (int i = 0; i < zc.n; i++) {
+        const zent *z = &zc.e[i];
+        if (c->crc ? z->crc != c->crc : !same_name(z->name, c->name)) continue;
+        if (c->size && z->usize != c->size) continue;
+        uint32_t n = 0;
+        uint8_t *b = zip_read(z, &n);
+        if (loose_ok(c, b, n)) return;
+    }
+}
+
+static uint8_t *loose_one(const char *dir, const char *name, uint32_t crc, uint32_t size, uint32_t *len)
+{
+    loose_ctx c = { dir, name, crc, size, 0, NULL };
+    char path[PATH_MAX_];
+    uint32_t n = 0;
+    join(path, dir, "", name);
+    uint8_t *b = read_file(path, &n);
+    if (loose_ok(&c, b, n)) {
+        *len = c.len;
+        return c.found;
+    }
+    // (only with a CRC: a name alone could be any machine's; and not the root)
+    if (!crc || !dir[0] || !the_io()->list) return NULL;
+    the_io()->list(dir, loose_zip, &c);
+    if (c.found) *len = c.len;
+    return c.found;
+}
+
 static uint8_t *search(const char *const *sets, const char *name, uint32_t crc, uint32_t size, uint32_t *len,
                        bool *wrong_size)
 {
@@ -478,6 +556,16 @@ static uint8_t *search(const char *const *sets, const char *name, uint32_t crc, 
             *len = n;
             return b;
         }
+    // Not in its set: a ROM folder without set folders (the files, or other
+    // .zips, straight in roms/), by CRC (by name only when there is no CRC).
+    for (int d = 0; d < ndirs; d++) {
+        uint32_t n = 0;
+        uint8_t *b = loose_one(dirs[d], name, crc, size, &n);
+        if (b) {
+            *len = n;
+            return b;
+        }
+    }
     return NULL;
 }
 
