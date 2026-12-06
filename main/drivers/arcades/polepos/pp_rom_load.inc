@@ -79,94 +79,126 @@ static uint8_t *cat(const pprom *r, uint32_t *len)
     return b;
 }
 
-// The Z8002s' program: even and odd bytes, padded to 32 KB.
-static uint8_t *interleave(const pprom *even, const pprom *odd)
+// The same into an image (romimg.h), from byte `at` with a stride.
+static bool cat_img(romimg *img, const pprom *r, uint32_t at, uint32_t stride)
 {
-    uint32_t ne = 0, no = 0;
-    uint8_t *e = cat(even, &ne), *o = cat(odd, &no), *out = (uint8_t *)calloc(1, 0x8000);
-    bool ok = e && o && out && ne == no && 2 * ne <= 0x8000;
-    for (uint32_t i = 0; ok && i < ne; i++) {
-        out[2 * i] = e[i];
-        out[2 * i + 1] = o[i];
+    for (; r->name; r++) {
+        if (!ri_file(img, sets, r->name, r->size, r->crc, at, stride, 0)) return false;
+        at += r->size * stride;
     }
-    free(e);
-    free(o);
-    if (!ok) { free(out); return NULL; }
-    return out;
+    return true;
 }
 
-// MAME's gfx_layout decoding to one byte a pixel (first plane: top bit).
-static uint8_t *decode(const uint8_t *rom, uint32_t len, int count, int w, int h, const uint32_t *planes, int np,
-                       const uint32_t *xo, const uint32_t *yo, uint32_t inc)
+// An image of the files one after the other: *ok goes false if one is missing.
+static const uint8_t *cat_image(const char *name, const pprom *r, bool *ok)
 {
-    uint8_t *out = (uint8_t *)malloc((size_t)count * w * h), *p = out;
-    for (int n = 0; out && n < count; n++)
+    romimg img;
+    ri_begin(&img, name, total(r), 0);
+    *ok = *ok && cat_img(&img, r, 0, 1);
+    const uint8_t *b = ri_finish(&img, *ok);
+    if (!b) *ok = false;
+    return b;
+}
+
+// The Z8002s' program: even and odd bytes, padded to 32 KB.
+static const uint8_t *interleave(const char *name, const pprom *even, const pprom *odd, bool *ok)
+{
+    romimg img;
+    ri_begin(&img, name, 0x8000, 0);
+    *ok = *ok && total(even) == total(odd) && 2 * total(even) <= 0x8000 && cat_img(&img, even, 0, 2) &&
+          cat_img(&img, odd, 1, 2);
+    const uint8_t *b = ri_finish(&img, *ok);
+    if (!b) *ok = false;
+    return b;
+}
+
+// MAME's gfx_layout decoding to one byte a pixel (first plane: top bit), into an image.
+static const uint8_t *decode(const char *name, const uint8_t *rom, uint32_t len, int count, int w, int h,
+                             const uint32_t *planes, int np, const uint32_t *xo, const uint32_t *yo, uint32_t inc, bool *ok)
+{
+    romimg img;
+    const bool fill = ri_begin(&img, name, (uint32_t)count * w * h, 0);
+    static uint8_t px[32 * 32];
+    for (int n = 0; *ok && fill && n < count; n++) {
+        uint8_t *p = px;
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
                 unsigned v = 0;
                 for (int k = 0; k < np; k++) v = (v << 1) | ra_bit(rom, len, n * inc + planes[k] + yo[y] + xo[x]);
                 *p++ = (uint8_t)v;
             }
-    return out;
+        ri_write(&img, (uint32_t)n * w * h, px, (uint32_t)(w * h));
+    }
+    const uint8_t *b = ri_finish(&img, *ok);
+    if (!b) *ok = false;
+    return b;
 }
 
 bool pp_roms_get(pp_roms *r)
 {
     if (pp_rom_data(r)) return true;
     memset(r, 0, sizeof *r);
-    uint32_t z80n = 0, chn = 0, tin = 0, spn = 0, engn = 0, voin = 0;
-    uint8_t *z80 = cat(z80_r, &z80n), *sub1 = interleave(sub1e, sub1o), *sub2 = interleave(sub2e, sub2o);
-    uint8_t *chars_rom = cat(chars_r, &chn), *tiles_rom = cat(tiles_r, &tin), *spr_rom = cat(spr_r, &spn);
-    uint8_t *big = (uint8_t *)calloc(1, 0x10000);
-    bool ok = z80 && sub1 && sub2 && chars_rom && tiles_rom && spr_rom && big;
-    for (int i = 0; ok && big_r[i].name; i++) ok = ra_into(sets, big_r[i].name, 0x2000, big_r[i].crc, big + big_r[i].off);
-    uint8_t *proms = ok ? cat(proms_r, NULL) : NULL, *engine = ok ? cat(engine_r, &engn) : NULL;
-    uint8_t *voice = ok ? cat(voice_r, &voin) : NULL, *road = ok ? cat(road_r, NULL) : NULL;
+    // in images (romimg.h: the CYD's and the Pi Zeros' flash, kept between boots); the small ones in the RAM
+    ri_game(PP_LOAD_PP2 ? "polepos2" : "polepos");
+    bool ok = true;
+    const uint32_t chn = total(chars_r), tin = total(tiles_r), spn = total(spr_r);
+    const uint8_t *z80 = cat_image("z80", z80_r, &ok);
+    const uint8_t *sub1 = interleave("sub1", sub1e, sub1o, &ok), *sub2 = interleave("sub2", sub2e, sub2o, &ok);
+    const uint8_t *engine = cat_image("engine", engine_r, &ok), *voice = cat_image("voice", voice_r, &ok);
+    const uint8_t *road = cat_image("road", road_r, &ok);
+    // the graphics ROMs as they are (cached too), then decoded
+    const uint8_t *chars_rom = cat_image("chars_src", chars_r, &ok), *tiles_rom = cat_image("tiles_src", tiles_r, &ok);
+    const uint8_t *spr_rom = cat_image("sprites_src", spr_r, &ok);
+    romimg bigi;
+    ri_begin(&bigi, "big_src", 0x10000, 0);
+    for (int i = 0; ok && big_r[i].name; i++) ok = ri_file(&bigi, sets, big_r[i].name, 0x2000, big_r[i].crc, big_r[i].off, 1, 0);
+    const uint8_t *big = ri_finish(&bigi, ok);
+    ok = ok && big;
+    // charlayout: 8x8x2, planes {0, 4}, x {0-3, 64-67}, 16 bytes a character
+    static const uint32_t cp[2] = {0, 4}, cx[8] = {0, 1, 2, 3, 64, 65, 66, 67};
+    uint32_t cy[8], sy[16], by[32], bx[32];
+    for (int i = 0; i < 8; i++) cy[i] = i * 8;
+    const uint8_t *chars = decode("chars", chars_rom, chn, chn / 16, 8, 8, cp, 2, cx, cy, 128, &ok);
+    const uint8_t *tiles = decode("tiles", tiles_rom, tin, tin / 16, 8, 8, cp, 2, cx, cy, 128, &ok);
+    // small sprites: 16x16x4, planes {0, 4, 0x2000*8, 0x2000*8+4}
+    static const uint32_t sp[4] = {0, 4, 0x2000 * 8, 0x2000 * 8 + 4};
+    static const uint32_t sx[16] = {0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27};
+    for (int i = 0; i < 16; i++) sy[i] = i * 32;
+    const uint8_t *sprites = decode("sprites", spr_rom, spn, 128, 16, 16, sp, 4, sx, sy, 16 * 32, &ok);
+    // big sprites: 32x32x4, planes {0, 4, half*8, half*8+4}
+    const uint32_t half = 0x10000 / 2, bp[4] = {0, 4, half * 8, half * 8 + 4};
+    for (int i = 0; i < 32; i++) {
+        bx[i] = (uint32_t)((i / 4) * 8 + (i % 4));
+        by[i] = (uint32_t)i * 64;
+    }
+    const uint8_t *bigs = decode("bigsprites", big, 0x10000, (int)(half / 256), 32, 32, bp, 4, bx, by, 32 * 64, &ok);
+    uint8_t *proms = ok ? cat(proms_r, NULL) : NULL;
     uint8_t *scale = ok ? cat(scale_r, NULL) : NULL, *wave = ok ? cat(wave_r, NULL) : NULL;
     uint8_t *n51 = ok ? cat(n51_r, NULL) : NULL, *n52 = ok ? cat(n52_r, NULL) : NULL;
     uint8_t *n53 = ok ? cat(n53_r, NULL) : NULL, *n54 = ok ? cat(n54_r, NULL) : NULL;
-    ok = ok && proms && engine && voice && road && scale && wave && n51 && n52 && n53 && n54;
+    ok = ok && proms && scale && wave && n51 && n52 && n53 && n54;
     romfs_release();
-    uint8_t *chars = NULL, *tiles = NULL, *sprites = NULL, *bigs = NULL;
-    if (ok) {
-        // charlayout: 8x8x2, planes {0, 4}, x {0-3, 64-67}, 16 bytes a character
-        static const uint32_t cp[2] = {0, 4}, cx[8] = {0, 1, 2, 3, 64, 65, 66, 67};
-        uint32_t cy[8], sy[16], by[32], bx[32];
-        for (int i = 0; i < 8; i++) cy[i] = i * 8;
-        chars = decode(chars_rom, chn, chn / 16, 8, 8, cp, 2, cx, cy, 128);
-        tiles = decode(tiles_rom, tin, tin / 16, 8, 8, cp, 2, cx, cy, 128);
-        // small sprites: 16x16x4, planes {0, 4, 0x2000*8, 0x2000*8+4}
-        static const uint32_t sp[4] = {0, 4, 0x2000 * 8, 0x2000 * 8 + 4};
-        static const uint32_t sx[16] = {0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27};
-        for (int i = 0; i < 16; i++) sy[i] = i * 32;
-        sprites = decode(spr_rom, spn, 128, 16, 16, sp, 4, sx, sy, 16 * 32);
-        // big sprites: 32x32x4, planes {0, 4, half*8, half*8+4}
-        const uint32_t half = 0x10000 / 2, bp[4] = {0, 4, half * 8, half * 8 + 4};
-        for (int i = 0; i < 32; i++) {
-            bx[i] = (uint32_t)((i / 4) * 8 + (i % 4));
-            by[i] = (uint32_t)i * 64;
-        }
-        bigs = decode(big, 0x10000, (int)(half / 256), 32, 32, bp, 4, bx, by, 32 * 64);
-        ok = chars && tiles && sprites && bigs;
-    }
-    free(chars_rom);
-    free(tiles_rom);
-    free(spr_rom);
-    free(big);
     if (!ok) {
-        free(z80); free(sub1); free(sub2); free(proms); free(engine); free(voice); free(road); free(scale);
-        free(wave); free(n51); free(n52); free(n53); free(n54); free(chars); free(tiles); free(sprites); free(bigs);
+        free(proms); free(scale); free(wave); free(n51); free(n52); free(n53); free(n54);
+        ri_free(z80); ri_free(sub1); ri_free(sub2); ri_free(engine); ri_free(voice); ri_free(road);
+        ri_free(chars_rom); ri_free(tiles_rom); ri_free(spr_rom); ri_free(big);
+        ri_free(chars); ri_free(tiles); ri_free(sprites); ri_free(bigs);
+        ra_no_room(sets);
         return false;
     }
+    ri_free(chars_rom);
+    ri_free(tiles_rom);
+    ri_free(spr_rom);
+    ri_free(big);
     r->pp2 = PP_LOAD_PP2;
-    r->z80 = z80; r->z80_size = z80n;
+    r->z80 = z80; r->z80_size = total(z80_r);
     r->sub1 = sub1; r->sub2 = sub2;
     r->chars = chars; r->nchars = (int)(chn / 16);
     r->tiles = tiles; r->ntiles = (int)(tin / 16);
     r->sprites = sprites; r->bigsprites = bigs; r->nbig = 0x8000 / 256;
     r->road = road; r->scale = scale; r->proms = proms; r->wave = wave;
-    r->engine = engine; r->engine_size = engn;
-    r->voice = voice; r->voice_size = voin;
+    r->engine = engine; r->engine_size = total(engine_r);
+    r->voice = voice; r->voice_size = total(voice_r);
     r->n51 = n51; r->n52 = n52; r->n53 = n53; r->n54 = n54;
     return true;
 }

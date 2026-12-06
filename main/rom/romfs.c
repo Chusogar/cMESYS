@@ -309,6 +309,51 @@ static bool same_name(const char *a, const char *b)
     return !*a && !*b;
 }
 
+// --- streaming (romfs_stream): the file handed out in pieces, not returned --
+static struct {
+    void (*sink)(void *u, uint32_t off, const uint8_t *p, uint32_t n);
+    void *u;
+    uint32_t at, crc;
+} st;
+
+static void st_put(const uint8_t *p, uint32_t n)
+{
+    st.sink(st.u, st.at, p, n);
+    st.crc = romfs_crc32(st.crc, p, n);
+    st.at += n;
+}
+
+static uint8_t *st_done(uint32_t *len)
+{
+    *len = st.at;
+    return (uint8_t *)malloc(1);        // (a token: search() frees what it rejects)
+}
+
+typedef struct { const romfs_io *f; void *h; uint32_t off, left; } st_in;
+
+static int st_read(void *u, uint8_t *buf, int n)
+{
+    st_in *in = (st_in *)u;
+    uint32_t k = in->left < (uint32_t)n ? in->left : (uint32_t)n;
+    if (!k || !in->f->read(in->h, in->off, buf, k)) return 0;
+    in->off += k;
+    in->left -= k;
+    return (int)k;
+}
+
+static void st_write(void *u, const uint8_t *p, uint32_t n) { (void)u; st_put(p, n); }
+
+// Copies [off, off + n) of an open file to the sink, 4 KB at a time.
+static bool st_copy(const romfs_io *f, void *h, uint32_t off, uint32_t n)
+{
+    uint8_t *buf = (uint8_t *)malloc(4096);
+    st_in in = {f, h, off, n};
+    int k;
+    while (buf && (k = st_read(&in, buf, 4096)) > 0) st_put(buf, (uint32_t)k);
+    free(buf);
+    return buf && in.left == 0;
+}
+
 static uint8_t *zip_read(const zent *z, uint32_t *len)
 {
     const romfs_io *f = the_io();
@@ -316,6 +361,29 @@ static uint8_t *zip_read(const zent *z, uint32_t *len)
     void *h = f->open(zc.path, &size);
     if (!h) return NULL;
     uint8_t lh[30], *comp = NULL, *out = NULL;
+    if (st.sink) {                      // streamed
+        bool ok = false;
+        if (f->read(h, z->local, lh, 30) && rd32(lh) == 0x04034b50) {
+            uint32_t data = z->local + 30 + rd16(lh + 26) + rd16(lh + 28);
+            st.at = 0;
+            st.crc = 0;
+            if (data <= size && z->csize <= size - data) {
+                if (z->method == 0 && z->csize == z->usize) {
+                    ok = st_copy(f, h, data, z->csize);
+                } else if (z->method == 8) {
+                    st_in in = {f, h, data, z->csize};
+                    size_t n = 0;
+                    ok = zx_inflate_raw_stream(st_read, st_write, &in, (size_t)z->usize + 1, &n) && n == z->usize;
+                }
+            }
+        }
+        f->close(h);
+        if (ok && st.crc != z->crc) {
+            fprintf(stderr, "romfs: %s in %s: bad CRC (damaged .zip?)\n", z->name, zc.path);
+            ok = false;
+        }
+        return ok ? st_done(len) : NULL;
+    }
     if (f->read(h, z->local, lh, 30) && rd32(lh) == 0x04034b50) {
         uint32_t data = z->local + 30 + rd16(lh + 26) + rd16(lh + 28);
         comp = (uint8_t *)malloc(z->csize ? z->csize : 1);
@@ -364,6 +432,13 @@ static uint8_t *read_file(const char *path, uint32_t *len)
     uint32_t size = 0;
     void *h = f->open(path, &size);
     if (!h) return NULL;
+    if (st.sink) {                      // streamed
+        st.at = 0;
+        st.crc = 0;
+        bool ok = st_copy(f, h, 0, size);
+        f->close(h);
+        return ok ? st_done(len) : NULL;
+    }
     uint8_t *buf = (uint8_t *)malloc(size ? size : 1);
     if (buf && !f->read(h, 0, buf, size)) { free(buf); buf = NULL; }
     f->close(h);
@@ -410,8 +485,8 @@ static uint8_t *find_one(const char *dir, const char *set, const char *name, uin
         join(path, dir, set, nm);
         uint8_t *b = read_file(path, len);
         if (b) {
-            if (crc && romfs_crc32(0, b, *len) != crc)
-                fprintf(stderr, "romfs: %s has CRC %08x, expected %08x\n", path, (unsigned)romfs_crc32(0, b, *len), (unsigned)crc);
+            const uint32_t got = st.sink ? st.crc : romfs_crc32(0, b, *len);
+            if (crc && got != crc) fprintf(stderr, "romfs: %s has CRC %08x, expected %08x\n", path, (unsigned)got, (unsigned)crc);
             return b;
         }
     }
@@ -492,7 +567,7 @@ typedef struct {
 
 static bool loose_ok(loose_ctx *c, uint8_t *b, uint32_t n)
 {
-    if (b && (!c->crc || romfs_crc32(0, b, n) == c->crc) && (!c->size || n == c->size)) {
+    if (b && (!c->crc || (st.sink ? st.crc : romfs_crc32(0, b, n)) == c->crc) && (!c->size || n == c->size)) {
         c->found = b;
         c->len = n;
         return true;
@@ -590,6 +665,17 @@ uint8_t *romfs_get(const char *const *sets, const char *name, uint32_t crc, uint
     }
     if (len) *len = n;
     return b;
+}
+
+bool romfs_stream(const char *const *sets, const char *name, uint32_t crc, uint32_t size,
+                  void (*sink)(void *u, uint32_t off, const uint8_t *p, uint32_t n), void *u)
+{
+    st.sink = sink;
+    st.u = u;
+    uint8_t *b = romfs_get(sets, name, crc, size, NULL);
+    st.sink = NULL;
+    free(b);
+    return b != NULL;
 }
 
 bool romfs_get_into(const char *const *sets, const char *name, uint32_t crc, uint8_t *dst, uint32_t size)

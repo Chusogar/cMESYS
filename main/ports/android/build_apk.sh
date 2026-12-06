@@ -131,7 +131,7 @@ build() {
         exelv) rd="$C/exelv/rom_data_exl100.c $C/exelv/rom_load.c" ;;
         ql|cpc|c64|amiga|atarist|apple2gs|macplus|macii|specnext|samcoupe) rd="$C/$mach/rom_data.c $C/$mach/rom_load.c" ;;
     esac
-    SRCS="$(echo $SRCS $rd $M/rom/romfs.c $M/machine/zx_inflate.c | tr ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ')"
+    SRCS="$(echo $SRCS $rd $M/rom/romfs.c $M/rom/romimg.c $M/machine/zx_inflate.c | tr ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ')"
     for abi in arm64-v8a x86_64; do
         local triple
         case $abi in

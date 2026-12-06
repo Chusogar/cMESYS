@@ -1,0 +1,2 @@
+# The CYD arcades with their own ROM loaders (the images of rom/romimg.c in the flash)
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_romimg.csv"

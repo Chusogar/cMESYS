@@ -340,7 +340,7 @@ endif()
 # The ROMs that rom_data.c does not have come from the microSD (roms/<set>/,
 # roms/<set>.zip: main/rom/romfs.c, romfs_sd.c and the machine's rom_load.c).
 # -DROMS=external: none built in (rom_data.c compiled without its arrays).
-list(APPEND SRCS ${M}/rom/romfs.c ${M}/rom/romfs_sd.c ${M}/machine/zx_inflate.c ${QL_DIR}/ql_sd_pico.c)
+list(APPEND SRCS ${M}/rom/romfs.c ${M}/rom/romimg.c ${M}/rom/romfs_sd.c ${M}/machine/zx_inflate.c ${QL_DIR}/ql_sd_pico.c)
 if(DEFINED D AND EXISTS ${D}/rom_load.c)
     list(APPEND SRCS ${D}/rom_load.c)
 endif()
@@ -372,7 +372,7 @@ target_compile_options(${EXE} PRIVATE -O2 -Wno-unused-variable -Wno-unused-funct
     -Wno-maybe-uninitialized -Wno-unused-but-set-variable -Wno-implicit-fallthrough -Wno-psabi)
 set_source_files_properties(${PORT_DIR}/pico_port.c PROPERTIES COMPILE_OPTIONS -fno-tree-loop-distribute-patterns)
 target_link_libraries(${EXE} PRIVATE pico_stdlib pico_multicore pico_sync hardware_dma hardware_pio
-    hardware_pwm hardware_clocks hardware_vreg hardware_interp hardware_spi tinyusb_host)
+    hardware_pwm hardware_clocks hardware_vreg hardware_interp hardware_spi hardware_flash tinyusb_host)
 if(PIZERO STREQUAL "2350")
     if(USB_NATIVE)
         target_compile_definitions(${EXE} PRIVATE PICO_USB_NATIVE=1)

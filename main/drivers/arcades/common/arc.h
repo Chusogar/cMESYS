@@ -8,6 +8,7 @@
 // header); their inputs follow dsp-cpp's MachineInputs.
 #ifndef ARC_H
 #define ARC_H
+#include "../../../rom/romimg.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -106,6 +107,7 @@ int arc_combine(const double *w, int n, unsigned bits);
 // stays across boots (rebuilt when its key changes) and is read memory-mapped.
 // Its writes go forward: each one at or past the 4 KB sector of the last.
 typedef struct {
+    romimg ri;                      // (elsewhere: an image, romimg.h: the Pi Zeros' flash, or the RAM)
     uint8_t *ram;                   // RAM: the data; flash: the sector being written
     uint32_t off, size;             // flash: where it is in the partition
     int index, cur;                 // flash: its entry, the sector in `ram`
