@@ -225,7 +225,13 @@ const uint8_t *arc_rom_blob(const char *name, const arc_rom *roms, int n, uint32
 {
     arc_blob b;
     if (arc_blob_begin(&b, name, size, arc_rom_key(roms, n, size)) && !arc_blob_load(&b, roms, n)) b.err = true;
-    return arc_blob_end(&b);
+    const uint8_t *p = arc_blob_end(&b);
+    if (!p && !romfs_error()[0]) {      // (not a missing ROM: say which blob)
+        char what[48];
+        snprintf(what, sizeof what, "(%s: no room, or the flash)", name);
+        romfs_missing(arc_game.sets, what);
+    }
+    return p;
 }
 
 bool arc_fb_init(arc_fb *f, int w, int h)
