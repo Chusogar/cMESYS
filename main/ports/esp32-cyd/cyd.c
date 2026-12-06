@@ -15,6 +15,8 @@
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include <stdarg.h>
+#include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "nvs_flash.h"
 #include "nvs.h"
@@ -575,12 +577,35 @@ static void alloc_failed(size_t size, uint32_t caps, const char *fn)
     failed_count++;
 }
 
+// The last warnings and errors logged (ESP_LOGW / ESP_LOGE), for that screen too.
+#define LOG_LINES 5
+static char log_last[LOG_LINES][72];
+static int log_n;
+static vprintf_like_t log_prev;
+static int log_hook(const char *fmt, va_list ap)
+{
+    va_list ap2;
+    va_copy(ap2, ap);
+    if (fmt[0] == '\033' ? (fmt[2] == '0' && fmt[3] == ';' && (fmt[4] == '3' && (fmt[5] == '1' || fmt[5] == '3')))
+                          : (fmt[0] == 'E' || fmt[0] == 'W')) {
+        char *l = log_last[log_n % LOG_LINES];
+        vsnprintf(l, sizeof log_last[0], fmt, ap2);
+        for (char *c = l; *c; c++)
+            if (*c == '\n' || *c == '\r' || *c == '\033') *c = ' ';
+        log_n++;
+    }
+    va_end(ap2);
+    return log_prev ? log_prev(fmt, ap) : vprintf(fmt, ap);
+}
+
 void cyd_board_status(char *buf, size_t n)
 {
     int k = snprintf(buf, n, "boot heap: %u free, %u in one block", (unsigned)boot_free, (unsigned)boot_block);
     if (failed_count && k > 0 && (size_t)k < n)
-        snprintf(buf + k, n - (size_t)k, "\nOUT OF MEMORY: %u allocations failed,\nthe biggest %u bytes", failed_count,
-                 (unsigned)failed_size);
+        k += snprintf(buf + k, n - (size_t)k, "\nOUT OF MEMORY: %u allocations failed,\nthe biggest %u bytes", failed_count,
+                      (unsigned)failed_size);
+    for (int i = log_n > LOG_LINES ? log_n - LOG_LINES : 0; i < log_n && k > 0 && (size_t)k < n; i++)
+        k += snprintf(buf + k, n - (size_t)k, "\n%s", log_last[i % LOG_LINES]);
 }
 
 void cyd_boot(const cyd_game_t *g)
@@ -588,6 +613,7 @@ void cyd_boot(const cyd_game_t *g)
     boot_free = heap_caps_get_free_size(MALLOC_CAP_8BIT);
     boot_block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
     heap_caps_register_failed_alloc_callback(alloc_failed);
+    log_prev = esp_log_set_vprintf(log_hook);
     game = g;
     esp_err_t e = nvs_flash_init();
     if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -634,7 +660,7 @@ void romimg_board_busy(void)
 
 void cyd_rom_error(void)
 {
-    char msg[768];
+    char msg[1536];
     romfs_describe(msg, sizeof msg, 52);
     ESP_LOGE("cyd", "%s", msg);
     if (!display_started) cyd_display_start(true);
