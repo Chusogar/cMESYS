@@ -238,16 +238,19 @@ bool arc_fb_init(arc_fb *f, int w, int h)
 {
     f->w = w;
     f->h = h;
-    f->part[1] = NULL;
-    f->part[0] = (uint16_t *)calloc((size_t)w * h, 2);
-    if (f->part[0]) {
-        f->split = h;
-        return true;
+    for (int parts = 1; parts <= 8; parts *= 2) {
+        memset(f->part, 0, sizeof f->part);
+        f->split = (h + parts - 1) / parts;
+        bool ok = true;
+        for (int i = 0; i < parts && ok; i++) {
+            const int rows = (i + 1) * f->split <= h ? f->split : h - i * f->split;
+            ok = (f->part[i] = (uint16_t *)calloc((size_t)w * rows, 2)) != NULL;
+        }
+        if (ok) return true;
+        for (int i = 0; i < parts; i++) free(f->part[i]);
     }
-    f->split = h / 2;
-    f->part[0] = (uint16_t *)calloc((size_t)w * f->split, 2);
-    f->part[1] = (uint16_t *)calloc((size_t)w * (h - f->split), 2);
-    return f->part[0] && f->part[1];
+    memset(f->part, 0, sizeof f->part);
+    return false;
 }
 
 #if !ARC_FLASH_CACHE
