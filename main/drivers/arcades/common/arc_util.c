@@ -153,7 +153,6 @@ uint32_t arc_rom_key(const arc_rom *r, int n, uint32_t seed)
     return h;
 }
 
-#if !ARC_FLASH_CACHE
 static arc_blob *stream_blob;
 static uint32_t stream_at;
 static void stream_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
@@ -161,7 +160,6 @@ static void stream_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
     (void)u;
     arc_blob_write(stream_blob, stream_at + off, p, n);
 }
-#endif
 
 bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
 {
@@ -182,8 +180,8 @@ bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
             romfs_missing(arc_game.sets, e->name);
             return false;
         }
-#if !ARC_FLASH_CACHE
-        // (romimg: streamed in, a few KB at a time: no buffer of the ROM's size)
+        // streamed in, a few KB at a time: no buffer of the ROM's size (the
+        // flash cache's writes go forward: so do these, a file in order)
         if (b->cached) continue;
         bool got = false;
         for (const char *s = e->name; s && !got;) {     // the '|' alternatives, then by CRC (romfs)
@@ -199,17 +197,6 @@ bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
             s = bar ? bar + 1 : NULL;
         }
         if (!got) return false;
-        continue;
-#endif
-        uint8_t *tmp = (uint8_t *)malloc(e->size);
-        if (!tmp) return false;
-        const arc_rom one = *e;
-        arc_rom at0 = one;
-        at0.offset = 0;
-        const bool ok = arc_load(&at0, 1, tmp, e->size);
-        if (ok) arc_blob_write(b, e->offset, tmp, e->size);
-        free(tmp);
-        if (!ok) return false;
     }
     return true;
 }

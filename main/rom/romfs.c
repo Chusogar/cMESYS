@@ -343,6 +343,16 @@ static int st_read(void *u, uint8_t *buf, int n)
 
 static void st_write(void *u, const uint8_t *p, uint32_t n) { (void)u; st_put(p, n); }
 
+// (inflating into a buffer: the input first, as st_read reads it)
+typedef struct { st_in in; uint8_t *out; uint32_t at, size; } buf_in;
+static void buf_write(void *u, const uint8_t *p, uint32_t n)
+{
+    buf_in *b = (buf_in *)u;
+    if (b->at > b->size || n > b->size - b->at) n = b->at < b->size ? b->size - b->at : 0;
+    memcpy(b->out + b->at, p, n);
+    b->at += n;
+}
+
 // Copies [off, off + n) of an open file to the sink, 4 KB at a time.
 static bool st_copy(const romfs_io *f, void *h, uint32_t off, uint32_t n)
 {
@@ -386,15 +396,19 @@ static uint8_t *zip_read(const zent *z, uint32_t *len)
     }
     if (f->read(h, z->local, lh, 30) && rd32(lh) == 0x04034b50) {
         uint32_t data = z->local + 30 + rd16(lh + 26) + rd16(lh + 28);
-        comp = (uint8_t *)malloc(z->csize ? z->csize : 1);
-        if (comp && data <= size && z->csize <= size - data && f->read(h, data, comp, z->csize)) {
+        if (data <= size && z->csize <= size - data) {
             if (z->method == 0 && z->csize == z->usize) {
-                out = comp;
-                comp = NULL;
+                out = (uint8_t *)malloc(z->usize ? z->usize : 1);
+                if (out && !f->read(h, data, out, z->usize)) { free(out); out = NULL; }
             } else if (z->method == 8) {
+                // inflated as it is read (no buffer for the compressed data)
+                out = (uint8_t *)malloc(z->usize ? z->usize : 1);
+                buf_in in = {{f, h, data, z->csize}, out, 0, z->usize};
                 size_t n = 0;
-                out = zx_inflate_raw(comp, z->csize, z->usize, (size_t)z->usize + 1, &n);
-                if (out && n != z->usize) { free(out); out = NULL; }
+                if (out && (!zx_inflate_raw_stream(st_read, buf_write, &in, (size_t)z->usize + 1, &n) || n != z->usize)) {
+                    free(out);
+                    out = NULL;
+                }
             }
         }
     }
@@ -678,13 +692,20 @@ bool romfs_stream(const char *const *sets, const char *name, uint32_t crc, uint3
     return b != NULL;
 }
 
+typedef struct { uint8_t *dst; uint32_t size; } into_ctx;
+static void into_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    into_ctx *c = (into_ctx *)u;
+    if (off >= c->size) return;
+    memcpy(c->dst + off, p, n < c->size - off ? n : c->size - off);
+}
+
+// (streamed straight into dst: no second buffer of its size, nor of the
+// compressed data; the boards' heap is small)
 bool romfs_get_into(const char *const *sets, const char *name, uint32_t crc, uint8_t *dst, uint32_t size)
 {
-    uint8_t *b = romfs_get(sets, name, crc, size, NULL);
-    if (!b) return false;
-    memcpy(dst, b, size);
-    free(b);
-    return true;
+    into_ctx c = {dst, size};
+    return romfs_stream(sets, name, crc, size, into_sink, &c);
 }
 
 uint8_t *romfs_get_any(const char *const *sets, const romfs_cand *c, uint32_t *len, const char **found)
