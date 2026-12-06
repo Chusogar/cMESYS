@@ -15,3 +15,4 @@ CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 # microSD of the computers: long file names (games are rarely called 8.3)
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_MAX_LFN=255
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144

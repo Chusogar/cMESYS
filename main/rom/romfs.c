@@ -480,10 +480,11 @@ static void add_zip(void *user, const char *name)
 // One file, any size: unzipped, in S.zip, in a .zip in S/.
 static uint8_t *find_one(const char *dir, const char *set, const char *name, uint32_t crc, uint32_t *len)
 {
-    char path[PATH_MAX_];
+    static char path[PATH_MAX_];        // (static: the boards' main task has a 3.5 KB stack, and the
+                                        // ROMs are streamed through inflate and the flash below this)
     // unzipped: the name as it is, then lower / upper case
     for (int v = 0; v < 3; v++) {
-        char nm[128];
+        static char nm[128];
         size_t k = 0;
         for (; name[k] && k < sizeof nm - 1; k++)
             nm[k] = v == 0 ? name[k] : v == 1 ? (char)tolower((unsigned char)name[k]) : (char)toupper((unsigned char)name[k]);
@@ -506,7 +507,7 @@ static uint8_t *find_one(const char *dir, const char *set, const char *name, uin
         }
     }
     // the set's .zip
-    char zname[PATH_MAX_];
+    static char zname[PATH_MAX_];
     snprintf(zname, sizeof zname, "%s.zip", set);
     join(path, dir, "", zname);
     if (set[0] && zip_dir(path)) {
@@ -520,7 +521,7 @@ static uint8_t *find_one(const char *dir, const char *set, const char *name, uin
     if (path[0] && path[strlen(path) - 1] == '/') path[strlen(path) - 1] = 0;
     if (the_io()->list && the_io()->list(path, add_zip, &z)) {
         for (int i = 0; i < z.n; i++) {
-            char zp[PATH_MAX_];
+            static char zp[PATH_MAX_];
             join(zp, dir, set, z.names[i]);
             if (!zip_dir(zp)) continue;
             uint8_t *b = zip_find(name, crc, len);
@@ -596,7 +597,7 @@ static void loose_zip(void *user, const char *zip)
     loose_ctx *c = (loose_ctx *)user;
     size_t l = strlen(zip);
     if (c->found || l <= 4 || !same_name(zip + l - 4, ".zip")) return;
-    char zp[PATH_MAX_];
+    static char zp[PATH_MAX_];
     join(zp, c->dir, "", zip);
     if (!zip_dir(zp)) return;
     for (int i = 0; i < zc.n; i++) {
@@ -612,7 +613,7 @@ static void loose_zip(void *user, const char *zip)
 static uint8_t *loose_one(const char *dir, const char *name, uint32_t crc, uint32_t size, uint32_t *len)
 {
     loose_ctx c = { dir, name, crc, size, 0, NULL };
-    char path[PATH_MAX_];
+    static char path[PATH_MAX_];
     uint32_t n = 0;
     join(path, dir, "", name);
     uint8_t *b = read_file(path, &n);

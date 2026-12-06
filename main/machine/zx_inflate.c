@@ -171,7 +171,7 @@ static bool fixed(zstate *s)
     static huff lencode, distcode;
     static bool built;
     if (!built) {
-        short lengths[288];
+        static short lengths[288];
         int sym = 0;
         for (; sym < 144; sym++) lengths[sym] = 8;
         for (; sym < 256; sym++) lengths[sym] = 9;
@@ -188,8 +188,8 @@ static bool fixed(zstate *s)
 static bool dynamic(zstate *s)
 {
     static const short order[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
-    short lengths[320];
-    huff lencode, distcode;
+    static short lengths[320];          // (static: small stacks on the boards)
+    static huff lencode, distcode;
     int nlen = bits(s, 5) + 257, ndist = bits(s, 5) + 1, ncode = bits(s, 4) + 4;
     if (s->fail || nlen > 286 || ndist > 30) return false;
     int index;
