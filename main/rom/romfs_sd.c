@@ -64,6 +64,8 @@ void romfs_use_sd(void)
     done = true;
     romfs_set_io(&sd_io);
     romfs_clear_dirs();
-    romfs_add_dir("roms");
-    romfs_add_dir("");
+    romfs_add_dir("roms");              // roms/ at the card's root
+#if !(defined(ESP_PLATFORM) && !defined(CMESYS_VGA32))
+    romfs_add_dir("");                  // (the CYD: only roms/)
+#endif
 }
