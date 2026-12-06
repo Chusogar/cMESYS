@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """cyd_rompack.py - a CYD firmware image with ROMs inside (no microSD needed).
 
-    cyd_rompack.py <game>_..._full.bin <out.bin> rom1.zip [rom2.zip ...]
+    cyd_rompack.py [--stored] <game>_..._full.bin <out.bin> rom1.zip [rom2.zip ...]
 
 Takes a full image built with ROMS=external (bootloader at 0x1000, partition
 table at 0x8000, app at 0x10000), keeps the bootloader and the app, writes a
 new partition table (nvs, phy_init, factory sized to the app, "rompack" with
-the files, "arccache" with the rest of the 4 MB) and the ROM pack (the files
-MAME's .zips, stored without compression; see main/rom/romfs_sd.c). Flash it at 0x0.
+the files, "arccache" with the rest of the 4 MB) and the ROM pack (the files:
+MAME's .zips; see main/rom/romfs_sd.c). --stored writes the .zips again
+without compression: larger, but no 32 KB inflate window on the heap (the
+arcades of drivers/arcades, which take the heap before their ROMs). Flash it at 0x0.
 """
 import hashlib, io, os, struct, sys, zipfile
 
@@ -29,10 +31,10 @@ def app_size(img, at):
     return p - at
 
 
-def stored(path):
+def stored(path, store):
     """A .zip again without compression: the CYD reads it as it is, with no
     32 KB inflate window (its heap is short once a game has started)."""
-    if not path.lower().endswith(".zip"):
+    if not store or not path.lower().endswith(".zip"):
         return open(path, "rb").read()
     o = io.BytesIO()
     with zipfile.ZipFile(path) as zi, zipfile.ZipFile(o, "w", zipfile.ZIP_STORED) as zo:
@@ -47,7 +49,10 @@ def entry(name, ptype, sub, off, size):
 
 
 def main():
-    src, out, files = sys.argv[1], sys.argv[2], sys.argv[3:]
+    args = sys.argv[1:]
+    store = "--stored" in args
+    args = [a for a in args if a != "--stored"]
+    src, out, files = args[0], args[1], args[2:]
     img = open(src, "rb").read()
     boot = img[0x1000:0x8000]
     asz = app_size(img, 0x10000)
@@ -57,7 +62,7 @@ def main():
     head = 8 + 64 * len(files)
     data, ents, at = b"", b"", (head + 15) // 16 * 16
     for f, n in zip(files, names):
-        b = stored(f)
+        b = stored(f, store)
         assert len(n.encode()) < 56, n
         ents += struct.pack("<56sII", n.encode(), at, len(b))
         data += b + b"\0" * ((-len(b)) % 16)
