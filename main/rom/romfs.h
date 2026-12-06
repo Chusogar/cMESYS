@@ -69,6 +69,10 @@ void romfs_default_dirs(const char *argv0);
 // sets: NULL-terminated set names, looked for in this order.
 uint8_t *romfs_get(const char *const *sets, const char *name, uint32_t crc, uint32_t size, uint32_t *len);
 // The same, read into dst (exactly `size` bytes).
+// The same search, but the file is handed to sink in order, a few KB at a
+// time (no buffer of its size: the boards' big ROMs). False if not found.
+bool romfs_stream(const char *const *sets, const char *name, uint32_t crc, uint32_t size,
+                  void (*sink)(void *u, uint32_t off, const uint8_t *p, uint32_t n), void *u);
 bool romfs_get_into(const char *const *sets, const char *name, uint32_t crc, uint8_t *dst, uint32_t size);
 // The first of several candidates (any size, *len set).
 uint8_t *romfs_get_any(const char *const *sets, const romfs_cand *cands, uint32_t *len, const char **found);

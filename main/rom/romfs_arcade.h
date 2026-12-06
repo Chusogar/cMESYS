@@ -4,6 +4,7 @@
 #ifndef ROMFS_ARCADE_H
 #define ROMFS_ARCADE_H
 #include "romfs.h"
+#include "romimg.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -34,5 +35,58 @@ static inline unsigned ra_bit(const uint8_t *rom, uint32_t len, uint32_t b)
 {
     uint32_t i = b >> 3;
     return i < len ? (rom[i] >> (7 - (b & 7))) & 1 : 0;
+}
+
+// --- into images (romimg.h: the CYD's flash) ----------------------------------
+typedef struct { romimg *img; uint32_t off, stride; uint8_t x; uint32_t limit; } ra_sink_ctx;
+
+static inline void ra_sink(void *u, uint32_t at, const uint8_t *p, uint32_t n)
+{
+    ra_sink_ctx *c = (ra_sink_ctx *)u;
+    if (c->limit) {                     // (only the first `limit` bytes of the file)
+        if (at >= c->limit) return;
+        if (n > c->limit - at) n = c->limit - at;
+    }
+    if (c->stride == 1 && !c->x) {
+        ri_write(c->img, c->off + at, p, n);
+        return;
+    }
+    for (uint32_t i = 0; i < n; i++) ri_set(c->img, c->off + (at + i) * c->stride, (uint8_t)(p[i] ^ c->x));
+}
+
+// A file (streamed: any size) into an image: its byte i at off + i * stride,
+// XORed with x. Nothing to do when the image is already there.
+static inline bool ri_file(romimg *img, const char *const *sets, const char *name, uint32_t size, uint32_t crc,
+                           uint32_t off, uint32_t stride, uint8_t x)
+{
+    if (ri_cached(img)) return true;
+    ra_sink_ctx c = {img, off, stride, x, 0};
+    return romfs_stream(sets, name, crc, size, ra_sink, &c);
+}
+
+// The first of `cands` found (any size; its first `limit` bytes) into an image.
+static inline bool ri_file_any(romimg *img, const char *const *sets, const romfs_cand *cands, uint32_t off,
+                               uint32_t stride, uint32_t limit)
+{
+    if (ri_cached(img)) return true;
+    ra_sink_ctx c = {img, off, stride, 0, limit};
+    for (const romfs_cand *k = cands; k->name; k++)
+        if (romfs_stream(sets, k->name, k->crc, 0, ra_sink, &c)) return true;
+    romfs_missing(sets, cands->name);
+    return false;
+}
+
+// A small ROM kept in the RAM, or NULL; *ok goes false when it is missing.
+static inline uint8_t *ra_small(const char *const *sets, const char *name, uint32_t size, uint32_t crc, bool *ok)
+{
+    uint8_t *b = *ok ? ra_get(sets, name, size, crc) : NULL;
+    if (!b) *ok = false;
+    return b;
+}
+
+// After the images: the error to show when one did not fit (or the flash failed).
+static inline void ra_no_room(const char *const *sets)
+{
+    if (!romfs_error()[0]) romfs_missing(sets, "(no room for the ROM images)");
 }
 #endif

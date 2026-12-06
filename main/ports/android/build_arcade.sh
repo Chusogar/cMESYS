@@ -124,7 +124,7 @@ for game in $GAMES; do
         mkdir -p "$obj" "$OUT/lib/$abi"
         objs=""
         rl="$A/$game/rom_load.c"; [ -f "$rl" ] || rl=""
-        srcs="$(echo $(sources "$game") $rl $M/rom/romfs.c $M/machine/zx_inflate.c | tr ' ' '\n' | awk 'NF && !seen[$0]++')"
+        srcs="$(echo $(sources "$game") $rl $M/rom/romfs.c $M/rom/romimg.c $M/machine/zx_inflate.c | tr ' ' '\n' | awk 'NF && !seen[$0]++')"
         for f in "$HERE/jni/arcades/arcade_port.c" "$HERE/jni/libc_extra.c" $srcs; do
             o="$obj/$(basename "$f" .c).o"
             # (the ROMs' object is kept between builds: it is the slow one)

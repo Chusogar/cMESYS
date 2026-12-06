@@ -21,6 +21,7 @@
 #include "cyd.h"
 #include "font5x7.h"
 #include "../../rom/romfs.h"
+#include "../../rom/romimg.h"
 #include "../../drivers/computers/ql/ql_sd.h"
 
 static const char *TAG = "cyd";
@@ -579,6 +580,8 @@ void cyd_boot(const cyd_game_t *g)
     gpio_set_level(PIN_LED_R, 1); gpio_set_level(PIN_LED_G, 1); gpio_set_level(PIN_LED_B, 1);
     gpio_config_t bb = { .pin_bit_mask = 1ULL << PIN_BOOT_BTN, .mode = GPIO_MODE_INPUT, .pull_up_en = 1 };
     gpio_config(&bb);
+    // BOOT held at power-on: the ROM images in the flash are built again
+    ri_rebuild = gpio_get_level(PIN_BOOT_BTN) == 0;
     // The microSD now, while the heap is whole: the machines allocate their
     // memory before they read their ROMs, and mounting needs some of it.
     ql_sd_mount();
@@ -588,12 +591,23 @@ static bool display_started;
 
 void cyd_display_start(bool with_lcd)
 {
+    if (display_started) return;       // (already up: the "preparing the ROMs" note)
     display_started = true;
     if (with_lcd) lcd_init();
     xpt_init();
     fill_rect(0, 0, 240, 320, C_BLACK);
     lcd_flush();
     gpio_set_level(PIN_LCD_BL, 1);
+}
+
+// (rom/romimg.c) The first boot copies the ROMs to the flash: say so.
+void romimg_board_busy(void)
+{
+    if (!display_started) cyd_display_start(true);
+    fill_rect(0, 0, 240, 320, C_BLACK);
+    draw_text(4, 8, "PREPARING THE ROMS", 1, C_YELLOW, C_BLACK);
+    draw_text(4, 20, "(FIRST BOOT: UP TO A MINUTE)", 1, C_WHITE, C_BLACK);
+    lcd_flush();
 }
 
 void cyd_rom_error(void)

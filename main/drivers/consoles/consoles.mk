@@ -6,7 +6,7 @@
 # Android port's m_cons.c). CONS_DEFS_<id>: its defines (without -D), when it has any;
 # CONS_RAM_<id>: the objects the RP2040 / RP2350 run from RAM.
 CONSOLES := sg1000 coleco pv2000 pv1000 sms gamegear nes a2600 a7800 vectrex gameboy pcengine scv wonderswan genesis sega32x snes gba psx
-CONS_COMMON := drivers/consoles/common/cons_util.c machine/zx_inflate.c rom/romfs.c
+CONS_COMMON := drivers/consoles/common/cons_util.c machine/zx_inflate.c rom/romfs.c rom/romimg.c
 CONS_SRC_sg1000 := drivers/consoles/sg1000/sg1000_core.c cpu/z80dsp/z80dsp.c video/tms9918.c sound/sn76496.c
 CONS_SRC_coleco := drivers/consoles/coleco/coleco_core.c drivers/consoles/coleco/rom_data.c drivers/consoles/coleco/rom_load.c cpu/z80dsp/z80dsp.c video/tms9918.c sound/sn76496.c sound/ay8910.c machine/i2cmem.c
 CONS_SRC_pv2000 := drivers/consoles/pv2000/pv2000_core.c drivers/consoles/pv2000/rom_data.c drivers/consoles/pv2000/rom_load.c cpu/z80dsp/z80dsp.c video/tms9918.c sound/sn76496.c

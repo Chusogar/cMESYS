@@ -263,7 +263,7 @@ endif
 # The ROMs that rom_data.c does not have come from storage (main/rom/romfs.c
 # and the machine's rom_load.c): --roms DIR, $CMESYS_ROMS, ./roms, the
 # program's folder/roms; <set>/<file>, <set>.zip (MAME's) or <set>/*.zip.
-ROM_SRC := $(M)/rom/romfs.c $(M)/machine/zx_inflate.c $(wildcard $(D)/rom_load.c)
+ROM_SRC := $(M)/rom/romfs.c $(M)/rom/romimg.c $(M)/machine/zx_inflate.c $(wildcard $(D)/rom_load.c)
 ifneq ($(filter indytemp roadrunn,$(GAME)),)
   ROM_SRC += $(AS1)/atarisy1_roms.c
 endif

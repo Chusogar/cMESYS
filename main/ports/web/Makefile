@@ -224,7 +224,7 @@ endif
 # The ROMs that rom_data.c does not have: from the page's server
 # (roms/<set>.zip or roms/<set>/<file> next to the .html, fetched once into
 # the in-memory file system) or uploaded (main/rom/romfs.c, rom_load.c).
-ROM_SRC := $(M)/rom/romfs.c $(M)/machine/zx_inflate.c $(wildcard $(D)/rom_load.c)
+ROM_SRC := $(M)/rom/romfs.c $(M)/rom/romimg.c $(M)/machine/zx_inflate.c $(wildcard $(D)/rom_load.c)
 ifneq ($(filter indytemp roadrunn,$(GAME)),)
   ROM_SRC += $(AS1)/atarisy1_roms.c
 endif

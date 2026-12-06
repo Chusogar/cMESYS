@@ -1,0 +1,8 @@
+# Name,   Type, SubType, Offset,   Size
+# The CYD's arcades with their own ROM loaders (rom/romimg.c): the app in
+# the first MB, the ROM images (built from the microSD on the first boot,
+# then kept) in the 3 MB after it
+nvs,      data, nvs,     0x9000,   0x6000
+phy_init, data, phy,     0xf000,   0x1000
+factory,  app,  factory, 0x10000,  0xF0000
+arccache, data, 0x40,    0x100000, 0x300000
