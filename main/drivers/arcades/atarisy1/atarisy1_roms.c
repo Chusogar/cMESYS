@@ -113,14 +113,36 @@ static const uint8_t *chunk_of(void *u, int i)
 }
 
 // From storage, into images (romimg.h: in the CYD's flash, kept between boots).
+typedef struct { romimg *img; uint32_t (*map)(uint32_t, uint32_t); uint32_t off; } map_ctx;
+static void map_sink(void *u, uint32_t at, const uint8_t *p, uint32_t n)
+{
+    map_ctx *c = (map_ctx *)u;
+    for (uint32_t i = 0; i < n; i++) ri_set(c->img, c->map(at + i, c->off), p[i]);
+}
+
+// A ROM (any of its '|' names) streamed into an image through map (no RAM buffer).
 static bool to_image(romimg *img, const char *names, uint32_t length, uint32_t (*map)(uint32_t at, uint32_t off),
                      uint32_t off, char *err, int errlen)
 {
-    uint8_t *d = load_one(NULL, NULL, names, length, err, errlen);
-    if (!d) return false;
-    for (uint32_t k = 0; k < length; k++) ri_set(img, map(k, off), d[k]);
-    free(d);
-    return true;
+    if (ri_cached(img)) return true;
+    map_ctx c = {img, map, off};
+    for (const char *s = names; s;) {
+        const char *bar = strchr(s, '|');
+        char name[64];
+        const size_t len = bar ? (size_t)(bar - s) : strlen(s);
+        if (len < sizeof name) {
+            memcpy(name, s, len);
+            name[len] = 0;
+            if (romfs_stream(fs_sets, name, 0, length, map_sink, &c)) return true;
+        }
+        s = bar ? bar + 1 : NULL;
+    }
+    char first[64];
+    const char *bar = strchr(names, '|');
+    snprintf(first, sizeof first, "%.*s", bar ? (int)(bar - names) : 60, names);
+    romfs_missing(fs_sets, first);
+    snprintf(err, (size_t)errlen, "missing %s", first);
+    return false;
 }
 
 static uint32_t lane(uint32_t k, uint32_t off) { return (off & ~1u) + 2 * k + (off & 1); }
@@ -167,15 +189,15 @@ static bool load_storage(as1_game g, as1_roms *roms, char *err, int errlen)
             fill |= ri_begin(&img_tiles[bank], name, AS1_TILES_PER_BANK * 8 * 4, 0);
         }
     }
-    uint8_t *ch = load_one(NULL, NULL, chars[0].names, chars[0].length, err, errlen);
-    uint8_t *pr = (uint8_t *)calloc(1, 0x400);
-    bool ok = ch && pr;
-    for (size_t i = 0; ok && i < n_proms; i++) {
-        uint8_t *d = load_one(NULL, NULL, t_proms[i].names, t_proms[i].length, err, errlen);
-        if (!d) { ok = false; break; }
-        memcpy(pr + t_proms[i].offset, d, t_proms[i].length);
-        free(d);
-    }
+    // the characters and the PROMs: images too (no RAM)
+    romimg img_ch, img_pr;
+    ri_begin(&img_ch, "chars", 0x2000, 0);
+    ri_begin(&img_pr, "proms", 0x400, 0);
+    bool ok = to_image(&img_ch, chars[0].names, chars[0].length, flat, 0, err, errlen);
+    for (size_t i = 0; ok && i < n_proms; i++)
+        ok = to_image(&img_pr, t_proms[i].names, t_proms[i].length, flat, t_proms[i].offset, err, errlen);
+    const uint8_t *ch = ri_finish(&img_ch, ok), *pr = ri_finish(&img_pr, ok);
+    ok = ok && ch && pr;
     if (ok && fill) {
         for (size_t i = 0; ok && i < N(bios); i++)
             ok = to_image(&img_main, bios[i].names, bios[i].length, lane, bios[i].offset, err, errlen);
@@ -222,8 +244,8 @@ static bool load_storage(as1_game g, as1_roms *roms, char *err, int errlen)
     if (!ok) {
         if (!err[0]) snprintf(err, (size_t)errlen, "%s", romfs_error()[0] ? romfs_error() : "no room for the ROMs");
         if (!romfs_error()[0]) romfs_missing(fs_sets, "(no room for the ROM images)");
-        free(ch);
-        free(pr);
+        ri_free(ch);
+        ri_free(pr);
         return false;
     }
     roms->chars = ch;

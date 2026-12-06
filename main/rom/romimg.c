@@ -83,6 +83,7 @@ static const uint8_t *ram_end(romimg *r)
 }
 #if !ROMIMG_FLASH
 void ri_game(const char *id) { game_key = fnv(2166136261u, id, strlen(id)); }
+bool ri_flash(void) { return false; }
 bool ri_begin(romimg *r, const char *name, uint32_t size, uint8_t fill) { return ram_begin(r, name, size, fill); }
 void ri_write(romimg *r, uint32_t off, const void *src, uint32_t n) { ram_write(r, off, src, n); }
 void ri_set(romimg *r, uint32_t off, uint8_t v) { ram_set(r, off, v); }
@@ -213,9 +214,13 @@ static bool hdr_write(void)
     return fl_erase(0, SECT) && fl_write(0, &hdr, sizeof hdr);
 }
 
+bool ri_flash(void) { return opened && !use_ram; }
+
 void ri_game(const char *id)
 {
-    game_key = fnv(2166136261u, id, strlen(id));
+    const uint32_t k = fnv(2166136261u, id, strlen(id));
+    if (opened && k == game_key && nslots) return;     // (the same game again: its images go on)
+    game_key = k;
     nslots = 0;
     cursor = SECT;
     use_ram = romimg_board_ram && romimg_board_ram();
