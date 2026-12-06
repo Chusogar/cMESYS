@@ -106,7 +106,8 @@ static struct state {
     const uint8_t *rom, *chars, *tiles, *sprites, *adpcm;   // blobs (the CYD: in the flash)
     uint8_t ram[0x4000], pal_ram[0x400];
     uint16_t palette[0x200];
-    uint8_t sound_rom[SOUND_SIZE], sound_ram[0x1000];
+    const uint8_t *sound_rom;           // a blob as well (64 KB less on the heap)
+    uint8_t sound_ram[0x1000];
     arc_fb fb;
     uint8_t in0, in1, in2, dsw_a, dsw_b, soundlatch, rom_bank, sub_port;
     uint16_t scroll_x, scroll_y;
@@ -441,7 +442,7 @@ bool arc_init(void)
     if (!(D_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&D.fb, W, H)) return false;
     arc_frame_row_hook = frame_row;
     // 8000-ffff, then the six banks of 4000-7fff
-    if (!(D.rom = ARC_ROM_BLOB("main", kMain, 0x20000)) || !ARC_LOAD(kSound, D.sound_rom, SOUND_SIZE) ||
+    if (!(D.rom = ARC_ROM_BLOB("main", kMain, 0x20000)) || !(D.sound_rom = ARC_ROM_BLOB("sound", kSound, SOUND_SIZE)) ||
         !(D.chars = ARC_ROM_BLOB("chars", kChars, CHARS_SIZE)) || !(D.tiles = ARC_ROM_BLOB("tiles", kTiles, 0x40000)) ||
         !(D.sprites = ARC_ROM_BLOB("sprites", kSprites, SPRITES_SIZE)) || !(D.adpcm = ARC_ROM_BLOB("adpcm", kAdpcm, ADPCM_SIZE)))
         return false;

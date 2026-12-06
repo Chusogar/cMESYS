@@ -357,12 +357,11 @@ static void buf_write(void *u, const uint8_t *p, uint32_t n)
 // Copies [off, off + n) of an open file to the sink, 4 KB at a time.
 static bool st_copy(const romfs_io *f, void *h, uint32_t off, uint32_t n)
 {
-    uint8_t *buf = (uint8_t *)malloc(4096);
+    static uint8_t buf[1024];           // (not on the heap: the CYD's is short by now)
     st_in in = {f, h, off, n};
     int k;
-    while (buf && (k = st_read(&in, buf, 4096)) > 0) st_put(buf, (uint32_t)k);
-    free(buf);
-    return buf && in.left == 0;
+    while ((k = st_read(&in, buf, sizeof buf)) > 0) st_put(buf, (uint32_t)k);
+    return in.left == 0;
 }
 
 static uint8_t *zip_read(const zent *z, uint32_t *len)

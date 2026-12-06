@@ -238,11 +238,11 @@ bool arc_fb_init(arc_fb *f, int w, int h)
 {
     f->w = w;
     f->h = h;
-    for (int parts = 1; parts <= 8; parts *= 2) {
+    for (int parts = 1; parts <= ARC_FB_PARTS && parts <= h; parts *= 2) {
         memset(f->part, 0, sizeof f->part);
         f->split = (h + parts - 1) / parts;
         bool ok = true;
-        for (int i = 0; i < parts && ok; i++) {
+        for (int i = 0; i < parts && ok && i * f->split < h; i++) {
             const int rows = (i + 1) * f->split <= h ? f->split : h - i * f->split;
             ok = (f->part[i] = (uint16_t *)calloc((size_t)w * rows, 2)) != NULL;
         }
