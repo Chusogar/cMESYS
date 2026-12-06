@@ -21,6 +21,7 @@
 #include "cyd.h"
 #include "font5x7.h"
 #include "../../rom/romfs.h"
+#include "../../drivers/computers/ql/ql_sd.h"
 
 static const char *TAG = "cyd";
 
@@ -578,6 +579,9 @@ void cyd_boot(const cyd_game_t *g)
     gpio_set_level(PIN_LED_R, 1); gpio_set_level(PIN_LED_G, 1); gpio_set_level(PIN_LED_B, 1);
     gpio_config_t bb = { .pin_bit_mask = 1ULL << PIN_BOOT_BTN, .mode = GPIO_MODE_INPUT, .pull_up_en = 1 };
     gpio_config(&bb);
+    // The microSD now, while the heap is whole: the machines allocate their
+    // memory before they read their ROMs, and mounting needs some of it.
+    ql_sd_mount();
 }
 
 static bool display_started;
