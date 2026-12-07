@@ -67,9 +67,15 @@ static struct state {
     syt_t syt;
     cchip_t cc;
     const uint8_t *rom, *tiles, *sprites, *adpcm, *sound_rom;   // blobs, the graphics raw
-    uint16_t ram1[0x4000], ram2[0x8000], ram3[0x2000], pal_ram[0x800], palette[0x800];
+    uint16_t *ram2;                     // (its own block)
+    uint16_t ram1[0x4000], ram3[0x2000], pal_ram[0x800], palette[0x800];
     uint8_t sound_ram[0x1000], sound_bank, adpcm_b[8], adpcm_c[8];
-    arc_fb fb;
+    arc_lazy lazy;
+    struct {                            // what the picture reads, as of line 248
+        uint16_t palette[0x800], sprites[0x400];
+        uint16_t scroll_x1, scroll_y1, scroll_x2, scroll_y2, gun_x, gun_y;
+        uint8_t sprite_bank;
+    } shown;
     uint16_t scroll_x1, scroll_y1, scroll_x2, scroll_y2, gun_x, gun_y;
     uint8_t sprite_bank, in0, in1, dsw_a, dsw_b;
     int64_t audio_acc, msm_acc;
@@ -77,6 +83,47 @@ static struct state {
     int naudio;
 } *O_;
 #define O (*O_)
+
+// ARC_SMALL: no whole picture; it is drawn a band at a time after the frame,
+// from the video RAM as of line 248: the words the 68000 changes after that
+// line are logged (the first change of each, its old value) and swapped back
+// while the bands are drawn. (Past LOG_N changes, the frame's end is drawn.)
+#if ARC_SMALL
+#define LOG_N 4096
+static struct vlog {
+    uint16_t at[LOG_N], val[LOG_N];
+    uint8_t seen[0x8000 / 8];
+    int n;
+    bool on, swapped;
+} *L_;
+static inline void log_w(uint32_t i)
+{
+    if (!L_->on || (L_->seen[i >> 3] & (1u << (i & 7)))) return;
+    if (L_->n == LOG_N) {
+        L_->on = false;                 // (full: the frame's end)
+        return;
+    }
+    L_->seen[i >> 3] |= (uint8_t)(1u << (i & 7));
+    L_->at[L_->n] = (uint16_t)i;
+    L_->val[L_->n++] = O.ram2[i];
+}
+static void log_swap(void)              // line 248's words <-> the frame end's
+{
+    for (int k = 0; k < L_->n; k++) {
+        const uint16_t t = O.ram2[L_->at[k]];
+        O.ram2[L_->at[k]] = L_->val[k];
+        L_->val[k] = t;
+    }
+    L_->swapped = !L_->swapped;
+}
+static void log_restart(bool on)        // the frame end's words back, a new log
+{
+    if (L_->swapped) log_swap();
+    for (int k = 0; k < L_->n; k++) L_->seen[L_->at[k] >> 3] = 0;
+    L_->n = 0;
+    L_->on = on;
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // The TC0140SYT
@@ -581,7 +628,12 @@ static void write16(uint32_t a, uint16_t v)
     case 0xc40002: O.scroll_x2 = (512 - v) & 0x1ff; return;
     default: break;
     }
-    if (a >= 0xc00000 && a <= 0xc0ffff) O.ram2[(a & 0xffff) >> 1] = v;
+    if (a >= 0xc00000 && a <= 0xc0ffff) {
+#if ARC_SMALL
+        if (O.ram2[(a & 0xffff) >> 1] != v) log_w((a & 0xffff) >> 1);
+#endif
+        O.ram2[(a & 0xffff) >> 1] = v;
+    }
     else if (a >= 0xd00000 && a <= 0xd03fff) O.ram3[(a & 0x3fff) >> 1] = v;
 }
 
@@ -697,18 +749,23 @@ static int layer_px(int base, int rowscroll, uint16_t sx, uint16_t sy, int X, in
     return ((attr & 0x7f) << 4) + (int)pen;
 }
 
-static void update_video(void)
+// the picture's rows y0 to y1 - 1 (the shown state's)
+static void band_render(int y0, int y1, uint16_t *rows)
 {
-    for (int y = 0; y < H; y++) {
-        uint16_t *out = arc_fb_row(&O.fb, y);
-        for (int x = 0; x < W; x++) out[x] = O.palette[layer_px(0, 0x2000, O.scroll_x1, O.scroll_y1, x + 16, y + 8, false)];
+#if ARC_SMALL
+    if (!L_->swapped) log_swap();
+#endif
+    const uint16_t *pal = O.shown.palette;
+    for (int y = y0; y < y1; y++) {
+        uint16_t *out = rows + (size_t)(y - y0) * W;
+        for (int x = 0; x < W; x++) out[x] = pal[layer_px(0, 0x2000, O.shown.scroll_x1, O.shown.scroll_y1, x + 16, y + 8, false)];
     }
     for (int i = 255; i >= 0; i--) {    // the first sprite on top
-        const uint16_t *e = &O.ram3[i * 4];
+        const uint16_t *e = &O.shown.sprites[i * 4];
         const int code = e[2] & 0xfff;
         if (!code) continue;
         const uint16_t attr = e[0];
-        const int color = ((attr & 0x0f) | ((O.sprite_bank & 0x0f) << 4)) << 4;
+        const int color = ((attr & 0x0f) | ((O.shown.sprite_bank & 0x0f) << 4)) << 4;
         const bool fx = attr & 0x4000, fy = attr & 0x8000;
         int px = e[3] & 0x1ff, py = e[1] & 0x1ff;
         if (px > 0x140) px -= 0x200;
@@ -716,26 +773,26 @@ static void update_video(void)
         px += 16;
         for (int r = 0; r < 16; r++) {
             const int Y = py + r, y = Y - 8;
-            if (Y < 0 || Y >= 512 || y < 0 || y >= H) continue;
-            uint16_t *out = arc_fb_row(&O.fb, y);
+            if (Y < 0 || Y >= 512 || y < y0 || y >= y1) continue;
+            uint16_t *out = rows + (size_t)(y - y0) * W;
             for (int c = 0; c < 16; c++) {
                 const int X = px + c, x = X - 16;
                 if (X < 0 || X >= 512 || x < 0 || x >= W) continue;
                 const unsigned pen = arc_gfx_px(&kSprL, O.sprites, 0x80000, code, fx ? 15 - c : c, fy ? 15 - r : r);
-                if (pen) out[x] = O.palette[color + pen];
+                if (pen) out[x] = pal[color + pen];
             }
         }
     }
-    for (int y = 0; y < H; y++) {
-        uint16_t *out = arc_fb_row(&O.fb, y);
+    for (int y = y0; y < y1; y++) {
+        uint16_t *out = rows + (size_t)(y - y0) * W;
         for (int x = 0; x < W; x++) {
-            const int c = layer_px(0x4000, 0x6000, O.scroll_x2, O.scroll_y2, x + 16, y + 8, true);
-            if (c >= 0) out[x] = O.palette[c];
+            const int c = layer_px(0x4000, 0x6000, O.shown.scroll_x2, O.shown.scroll_y2, x + 16, y + 8, true);
+            if (c >= 0) out[x] = pal[c];
         }
     }
     // the sight
-    const int cx = O.gun_x - 15, cy = O.gun_y;
-#define PLOT(px, py, col) do { const int qx = (px), qy = (py); if (qx >= 0 && qy >= 0 && qx < W && qy < H) arc_fb_row(&O.fb, qy)[qx] = (col); } while (0)
+    const int cx = O.shown.gun_x - 15, cy = O.shown.gun_y;
+#define PLOT(px, py, col) do { const int qx = (px), qy = (py); if (qx >= 0 && qy >= y0 && qx < W && qy < y1) rows[(size_t)(qy - y0) * W + qx] = (col); } while (0)
     for (int d = -6; d <= 6; d++) {
         if (d >= -1 && d <= 1) continue;
         PLOT(cx + d, cy - 1, 0);
@@ -750,26 +807,37 @@ static void update_video(void)
 #undef PLOT
 }
 
-static const uint16_t *frame_row(int y) { return arc_fb_row(&O.fb, y); }
+static void update_video(void)
+{
+    memcpy(O.shown.palette, O.palette, sizeof O.shown.palette);
+    memcpy(O.shown.sprites, O.ram3, sizeof O.shown.sprites);
+    O.shown.scroll_x1 = O.scroll_x1, O.shown.scroll_y1 = O.scroll_y1;
+    O.shown.scroll_x2 = O.scroll_x2, O.shown.scroll_y2 = O.scroll_y2;
+    O.shown.gun_x = O.gun_x, O.shown.gun_y = O.gun_y;
+    O.shown.sprite_bank = O.sprite_bank;
+    arc_lazy_frame(&O.lazy);
+#if ARC_SMALL
+    log_restart(true);                  // (the bands drawn when shown)
+#else
+    O.lazy.render(0, H, O.lazy.buf);    // (the whole picture: now)
+    O.lazy.band = 0;
+#endif
+}
+
+static const uint16_t *frame_row(int y) { return arc_lazy_row(&O.lazy, y); }
 
 bool arc_init(void)
 {
-    if (!(O_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&O.fb, W, H)) return false;
+    if (!(O_ = (struct state *)calloc(1, sizeof(struct state))) || !(O.ram2 = (uint16_t *)calloc(0x8000, 2))) return false;
+#if ARC_SMALL
+    if (!(L_ = (struct vlog *)calloc(1, sizeof *L_))) return false;
+#endif
     arc_frame_row_hook = frame_row;
     arc_blob b;
-    if (arc_blob_begin(&b, "program", 0x40000, ARC_ROM_KEY(kHigh, ARC_ROM_KEY(kLow, 0)))) {
-        uint8_t *h = (uint8_t *)malloc(0x20000), *l = (uint8_t *)malloc(0x20000), *img = (uint8_t *)malloc(0x40000);
-        if (!h || !l || !img || !ARC_LOAD(kHigh, h, 0x20000) || !ARC_LOAD(kLow, l, 0x20000)) return false;
-        for (int i = 0; i < 0x20000; i++) {
-            img[i * 2] = h[i];
-            img[i * 2 + 1] = l[i];
-        }
-        arc_blob_write(&b, 0, img, 0x40000);
-        free(h);
-        free(l);
-        free(img);
-    }
-    uint8_t probe[0x2000];
+    if (arc_blob_begin(&b, "program", 0x40000, ARC_ROM_KEY(kHigh, ARC_ROM_KEY(kLow, 0))) &&
+        !(arc_blob_load_pair(&b, &kHigh[0], &kLow[0], 0) && arc_blob_load_pair(&b, &kHigh[1], &kLow[1], 0x20000)))
+        return false;
+    static uint8_t probe[0x2000];
     // (the C-Chip's own ROMs are not run, but the set needs them, as dsp-cpp)
     if (!(O.rom = arc_blob_end(&b)) || !(O.sound_rom = ARC_ROM_BLOB("sound", kSound, 0x10000)) ||
         !ARC_LOAD(kCchipEprom, probe, 0x2000) || !ARC_LOAD(kCchipMcu, probe, 0x1000) ||
@@ -788,6 +856,7 @@ bool arc_init(void)
     msm5205d_init(&O.msm0, MSM_CLOCK, 48, 4);
     msm5205d_init(&O.msm1, MSM_CLOCK, 48, 4);
     O.msm0.rom = O.msm1.rom = O.adpcm;
+    if (!arc_lazy_init(&O.lazy, W, H, ARC_SMALL ? 16 : H, band_render)) return false;   // (the picture last)
     O.msm0.rom_size = O.msm1.rom_size = 0x80000;
     m68kd_init(&cpu, MAIN_CLOCK, M68K_T_68000);
     cpu.read_word = cpu_rd;
@@ -802,6 +871,9 @@ bool arc_init(void)
 
 void arc_reset(void)
 {
+#if ARC_SMALL
+    log_restart(false);
+#endif
     memset(O.pal_ram, 0, sizeof O.pal_ram);
     for (int i = 0; i < 0x800; i++) set_color(i, 0);
     m68kd_reset(&cpu);
@@ -820,6 +892,9 @@ int arc_run_frame(const int16_t **audio)
 {
     const int mc = (int)(MAIN_CLOCK / FPS / SCANLINES + 0.5), sc = (int)(SOUND_CLOCK / FPS / SCANLINES + 0.5);
     O.naudio = 0;
+#if ARC_SMALL
+    log_restart(false);                 // (the frame end's words back)
+#endif
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 248) {
             update_video();
@@ -836,7 +911,7 @@ int arc_run_frame(const int16_t **audio)
     return O.naudio;
 }
 
-const uint16_t *arc_frame(void) { return arc_fb_whole(&O.fb); }
+const uint16_t *arc_frame(void) { return ARC_SMALL ? NULL : O.lazy.buf; }
 
 void arc_input(const arc_in *in)
 {
