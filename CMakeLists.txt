@@ -21,10 +21,11 @@ if(NOT DEFINED BOARD)
     endif()
 endif()
 set(BOARD ${BOARD} CACHE STRING "Board: cyd or vga32")
-# The CYD arcades whose ROMs and graphics live in the flash (ARC_FLASH in
-# arcades.mk): their own partition table, with the arccache, and sdkconfig.
-file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/main/drivers/arcades/arcades.mk _arc_flash REGEX "^ARC_FLASH :=")
-string(REGEX REPLACE "^ARC_FLASH := *" "" _arc_flash "${_arc_flash}")
+# The CYD arcades on the common frontend (ARCADES in arcades.mk): their ROMs
+# and graphics live in the flash (no PSRAM), so their own partition table,
+# with the arccache, and sdkconfig.
+file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/main/drivers/arcades/arcades.mk _arc_flash REGEX "^ARCADES :=")
+string(REGEX REPLACE "^ARCADES := *" "" _arc_flash "${_arc_flash}")
 string(REPLACE " " ";" _arc_flash "${_arc_flash}")
 if(BOARD STREQUAL "vga32")
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.vga32")
