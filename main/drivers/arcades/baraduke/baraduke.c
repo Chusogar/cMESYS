@@ -52,14 +52,25 @@ static const arc_rom kProm[] = {{"bd1-1.1n", 0x800, 0x0000, 0x0d78ebc6}, {"bd1-2
 
 typedef struct { uint8_t volume, waveform; int frequency; bool active; uint32_t pos; } voice_t;
 
+// What the picture is drawn from, as at line 240 (dsp-cpp draws it then:
+// its text and tile bitmaps are the tiles as they are then); the picture is
+// made from this a band of rows at a time as it is shown (arc_lazy)
+typedef struct {
+    uint8_t tiles[0x2000], text[0x800], spr[0x800], offs[4];   // 2000-3fff, 4800-4fff, 1800-1fff, 7f4-7f7
+    uint16_t scroll_x0, scroll_x1;
+    uint8_t scroll_y0, scroll_y1;
+    bool prio;
+} view;
+
 static struct state {
     m6809d cpu;
     hd63701 mcu;
-    uint8_t mem[0x10000], snd[0x10000];
-    uint8_t *chars, *tiles[2], *sprites;
+    const uint8_t *rom;                 // the image (6000-ffff the ROMs), a blob
+    uint8_t mram[0x5000], snd[0x4800];  // 0000-4fff; the MCU's 8000-c7ff
+    const uint8_t *chars, *tiles[2], *sprites;   // decoded, blobs
     uint16_t pal[0x800];
-    uint16_t text[W * H], layer[2][TW * TH];   // palette index + 1 (0: transparent)
-    bool text_dirty[0x400], tile_dirty[2][0x800];
+    view v;
+    arc_lazy lazy;
     uint8_t in0, in1, in2, dsw_a, dsw_b, dsw_c, port_sel;
     uint16_t counter, scroll_x0, scroll_x1;
     uint8_t scroll_y0, scroll_y1;
@@ -70,7 +81,6 @@ static struct state {
     voice_t voice[8];
     int16_t audio[1024];
     int naudio;
-    uint16_t fb[W * H];
 } *B_;
 #define B (*B_)
 
@@ -132,7 +142,8 @@ static int16_t cus30_update(void)
 static uint8_t main_rd(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0x3fff || (a >= 0x4800 && a <= 0x4fff) || a >= 0x6000) return B.mem[a];
+    if (a <= 0x3fff || (a >= 0x4800 && a <= 0x4fff)) return B.mram[a];
+    if (a >= 0x6000) return B.rom[a];
     if (a >= 0x4000 && a <= 0x43ff) return cus30_r(a);
     return 0xff;
 }
@@ -141,28 +152,15 @@ static void main_wr(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
     if (a <= 0x1fff) {
-        B.mem[a] = v;
+        B.mram[a] = v;
         if (a == 0x1ff2) B.copy_sprites = true;
-    } else if (a <= 0x3fff) {
-        const int l = a >= 0x3000;
-        if (B.mem[a] != v) {
-            B.tile_dirty[l][(a & 0xfff) >> 1] = true;
-            B.mem[a] = v;
-        }
-    } else if (a <= 0x43ff) cus30_w(a, v);
-    else if (a >= 0x4800 && a <= 0x4fff) {
-        if (B.mem[a] != v) {
-            B.text_dirty[a & 0x3ff] = true;
-            B.mem[a] = v;
-        }
-    } else if (a == 0x8800) m6809d_set_irq(&B.cpu, M6809D_CLEAR);
+    } else if (a <= 0x3fff) B.mram[a] = v;
+    else if (a <= 0x43ff) cus30_w(a, v);
+    else if (a >= 0x4800 && a <= 0x4fff) B.mram[a] = v; else if (a == 0x8800) m6809d_set_irq(&B.cpu, M6809D_CLEAR);
     else if (a == 0xb000) {
         B.scroll_x0 = (uint16_t)((B.scroll_x0 & 0xff) | (v << 8));
         const bool p = ((B.scroll_x0 & 0x0e00) >> 9) == 6;
-        if (p != B.prio) {
-            B.prio = p;
-            memset(B.tile_dirty, 1, sizeof B.tile_dirty);
-        }
+        B.prio = p;                     // (dsp-cpp redraws the layers then)
     } else if (a == 0xb001) B.scroll_x0 = (uint16_t)((B.scroll_x0 & 0xff00) | v);
     else if (a == 0xb002) B.scroll_y0 = v;
     else if (a == 0xb004) B.scroll_x1 = (uint16_t)((B.scroll_x1 & 0xff) | (v << 8));
@@ -178,7 +176,7 @@ static uint8_t mcu_rd(void *u, uint16_t a)
     (void)u;
     if (a == 0x1105) return (uint8_t)((++B.counter >> 4) & 0xff);
     if (a >= 0x1000 && a <= 0x13ff) return cus30_r(a);
-    if (a >= 0x8000 && a <= 0xc7ff) return B.snd[a];
+    if (a >= 0x8000 && a <= 0xc7ff) return B.snd[a - 0x8000];
     return 0xff;
 }
 
@@ -186,7 +184,7 @@ static void mcu_wr(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
     if (a >= 0x1000 && a <= 0x13ff) cus30_w(a, v);
-    else if (a >= 0xc000 && a <= 0xc7ff) B.snd[a] = v;
+    else if (a >= 0xc000 && a <= 0xc7ff) B.snd[a - 0x8000] = v;
 }
 
 static uint8_t port1_r(void *u)
@@ -222,62 +220,51 @@ static void mcu_cycles(void *u, int c)
 }
 
 // ---------------------------------------------------------------------------
-// Video
+// Video: as dsp-cpp's (text and two 512x256 tile bitmaps kept, a tile
+// redrawn when it changes, all of them when the priority does), each pixel
+// taken from the tiles as the picture is made
 
-static void draw_text(void)
+// the text's pixel: palette index + 1, 0 transparent
+static inline uint16_t text_px(const view *v, int x, int y)
 {
-    for (int x = 0; x < 36; x++)
-        for (int y = 0; y < 28; y++) {
-            const int sx = x - 2, sy = y + 2;
-            const int pos = (sx & 0x20) ? sy + ((sx & 0x1f) << 5) : sx + (sy << 5);
-            if (!B.text_dirty[pos & 0x3ff]) continue;
-            B.text_dirty[pos & 0x3ff] = false;
-            const int base = B.mem[0x4c00 + pos] << 4;
-            const uint8_t *px = B.chars + B.mem[0x4800 + pos] * 64;
-            for (int r = 0; r < 8; r++)
-                for (int c = 0; c < 8; c++) {
-                    const uint8_t pen = px[r * 8 + c];
-                    B.text[(y * 8 + r) * W + x * 8 + c] = pen == 3 ? 0 : (uint16_t)(((base + pen) & 0x7ff) + 1);
-                }
-        }
+    const int sx = (x >> 3) - 2, sy = (y >> 3) + 2;
+    const int pos = (sx & 0x20) ? sy + ((sx & 0x1f) << 5) : sx + (sy << 5);
+    const int base = v->text[0x400 + pos] << 4;
+    const uint8_t pen = B.chars[v->text[pos] * 64 + (y & 7) * 8 + (x & 7)];
+    return pen == 3 ? 0 : (uint16_t)(((base + pen) & 0x7ff) + 1);
 }
 
-static void draw_tiles(int l, bool transparent)
+// a layer's pixel of its 512x256: palette index + 1, 0 transparent
+static inline uint16_t layer_px(const view *v, int l, int lx, int ly)
 {
-    const int base = l ? 0x3000 : 0x2000;
-    for (int f = 0; f < 0x800; f++) {
-        if (!B.tile_dirty[l][f]) continue;
-        B.tile_dirty[l][f] = false;
-        const int x = f % 64, y = f / 64;
-        const uint8_t atr = B.mem[base + 1 + f * 2];
-        const int code = B.mem[base + f * 2] + ((atr & 3) << 8), cb = atr << 3;
-        const uint8_t *px = B.tiles[l] + code * 64;
-        for (int r = 0; r < 8; r++)
-            for (int c = 0; c < 8; c++) {
-                const uint8_t pen = px[r * 8 + c];
-                B.layer[l][(y * 8 + r) * TW + x * 8 + c] = (transparent && pen == 7) ? 0 : (uint16_t)(((cb + pen) & 0x7ff) + 1);
-            }
-    }
+    const int f = (ly >> 3) * 64 + (lx >> 3);
+    const uint8_t *t = v->tiles + (l ? 0x1000 : 0);
+    const uint8_t atr = t[1 + f * 2];
+    const int code = t[f * 2] + ((atr & 3) << 8), cb = atr << 3;
+    const uint8_t pen = B.tiles[l][code * 64 + (ly & 7) * 8 + (lx & 7)];
+    const bool transparent = l ? !v->prio : v->prio;
+    return (transparent && pen == 7) ? 0 : (uint16_t)(((cb + pen) & 0x7ff) + 1);
 }
 
-static void scroll_layer(int l, int sx0, int sy0)
+static int band0, band1;                // the rows being made, into band_buf
+static uint16_t *band_buf;
+#define OUT(x, y) band_buf[((y) - band0) * W + (x)]
+
+static void scroll_layer(const view *v, int l, int sx0, int sy0)
 {
-    for (int y = 0; y < H; y++) {
-        const uint16_t *src = B.layer[l] + ((sy0 + y) & 0xff) * TW;
-        uint16_t *d = B.fb + y * W;
+    for (int y = band0; y < band1; y++)
         for (int x = 0; x < W; x++) {
-            const uint16_t p = src[(sx0 + x) & 0x1ff];
-            if (p) d[x] = B.pal[p - 1];
+            const uint16_t p = layer_px(v, l, (sx0 + x) & 0x1ff, (sy0 + y) & 0xff);
+            if (p) OUT(x, y) = B.pal[p - 1];
         }
-    }
 }
 
-static void draw_sprites(int priority)
+static void draw_sprites(const view *v, int priority)
 {
     static const uint8_t offs[2][2] = {{0, 1}, {2, 3}};
-    const int xoffs = (int)B.mem[0x7f5] - 256 * (B.mem[0x7f4] & 1), yoffs = B.mem[0x7f7];
+    const int xoffs = (int)v->offs[1] - 256 * (v->offs[0] & 1), yoffs = v->offs[3];
     for (int f = 0; f <= 0x7e; f++) {
-        const uint8_t *s = B.mem + 0x1800 + f * 0x10;
+        const uint8_t *s = v->spr + f * 0x10;
         const uint8_t a1 = s[0xa];
         if (priority != (a1 & 1)) continue;
         const uint8_t a2 = s[0xe], color = s[0xc];
@@ -294,37 +281,53 @@ static void draw_sprites(int priority)
                 const uint8_t *px = B.sprites + ((code + offs[y ^ (sizey * flipy)][x ^ (sizex * flipx)]) % SPRITES) * 256;
                 for (int r = 0; r < 16; r++) {
                     const int dy = sy + 16 * y + r;
-                    if (dy < 0 || dy >= H) continue;
+                    if (dy < band0 || dy >= band1) continue;
                     const int srow = flipy ? 15 - r : r;
                     for (int c = 0; c < 16; c++) {
                         const int dx = (sx + 16 * x + c) & 0x1ff;
                         if (dx >= W) continue;
                         const uint8_t pen = px[srow * 16 + (flipx ? 15 - c : c)];
-                        if (pen != 15) B.fb[dy * W + dx] = B.pal[(cb + pen) & 0x7ff];
+                        if (pen != 15) OUT(dx, dy) = B.pal[(cb + pen) & 0x7ff];
                     }
                 }
             }
     }
 }
 
+static void band_render(int y0, int y1, uint16_t *rows)
+{
+    const view *v = &B.v;
+    band0 = y0, band1 = y1, band_buf = rows;
+    memset(rows, 0, (size_t)(y1 - y0) * W * 2);
+    if (v->prio) {
+        scroll_layer(v, 1, v->scroll_x1 + 24, v->scroll_y1 + 25);
+        draw_sprites(v, 0);
+        scroll_layer(v, 0, v->scroll_x0 + 26, v->scroll_y0 + 25);
+    } else {
+        scroll_layer(v, 0, v->scroll_x0 + 26, v->scroll_y0 + 25);
+        draw_sprites(v, 0);
+        scroll_layer(v, 1, v->scroll_x1 + 24, v->scroll_y1 + 25);
+    }
+    draw_sprites(v, 1);
+    for (int y = y0; y < y1; y++)
+        for (int x = 0; x < W; x++) {
+            const uint16_t t = text_px(v, x, y);
+            if (t) OUT(x, y) = B.pal[t - 1];
+        }
+}
+
+static const uint16_t *frame_row(int y) { return arc_lazy_row(&B.lazy, y); }
+
 static void update_video(void)
 {
-    draw_text();
-    draw_tiles(0, B.prio);
-    draw_tiles(1, !B.prio);
-    memset(B.fb, 0, sizeof B.fb);
-    if (B.prio) {
-        scroll_layer(1, B.scroll_x1 + 24, B.scroll_y1 + 25);
-        draw_sprites(0);
-        scroll_layer(0, B.scroll_x0 + 26, B.scroll_y0 + 25);
-    } else {
-        scroll_layer(0, B.scroll_x0 + 26, B.scroll_y0 + 25);
-        draw_sprites(0);
-        scroll_layer(1, B.scroll_x1 + 24, B.scroll_y1 + 25);
-    }
-    draw_sprites(1);
-    for (int i = 0; i < W * H; i++)
-        if (B.text[i]) B.fb[i] = B.pal[B.text[i] - 1];
+    view *v = &B.v;
+    memcpy(v->tiles, B.mram + 0x2000, sizeof v->tiles);
+    memcpy(v->text, B.mram + 0x4800, sizeof v->text);
+    memcpy(v->spr, B.mram + 0x1800, sizeof v->spr);
+    memcpy(v->offs, B.mram + 0x7f4, sizeof v->offs);
+    v->scroll_x0 = B.scroll_x0, v->scroll_x1 = B.scroll_x1, v->scroll_y0 = B.scroll_y0, v->scroll_y1 = B.scroll_y1;
+    v->prio = B.prio;
+    arc_lazy_frame(&B.lazy);
 }
 
 // ---------------------------------------------------------------------------
@@ -334,58 +337,81 @@ static const int kTileX[] = {0, 1, 2, 3, 8, 9, 10, 11}, kTileY[] = {0, 16, 32, 4
 static const int kSprX[] = {0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60};
 static const int kSprY[] = {0, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960};
 
+static const uint8_t *gfx_blob(const char *name, const arc_layout *l, const uint8_t *rom, size_t len, uint32_t key)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(l->total * l->width * l->height), key)) arc_blob_gfx(&b, l, rom, len, 0);
+    return arc_blob_done(&b, name);
+}
+
 static int weight(int n) { return (n & 1) * 0x0e + ((n >> 1) & 1) * 0x1f + ((n >> 2) & 1) * 0x43 + ((n >> 3) & 1) * 0x8f; }
 
 bool arc_init(void)
 {
     if (!(B_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    uint8_t *buf = (uint8_t *)calloc(1, 0x10000);
-    uint8_t *t = (uint8_t *)calloc(1, 0x10000), *bank = (uint8_t *)calloc(1, 0x10000);
-    if (!buf || !t || !bank) return false;
-    bool ok = ARC_LOAD(kRom, B.mem, sizeof B.mem);
-    memset(buf, 0, 0x5000);
-    ok = ok && ARC_LOAD(kMcu, buf, 0x1000 + MCU_EXT);
+    if (!(B.rom = ARC_ROM_BLOB("main", kRom, 0x10000))) return false;
+    memcpy(B.mram, B.rom, sizeof B.mram);               // (the image's RAM part)
+    uint8_t *buf = (uint8_t *)calloc(1, 0x5000);
+    bool ok = buf != NULL;
+    if (ok) {
+        memset(buf, 0, 0x5000);
+        ok = ARC_LOAD(kMcu, buf, 0x1000 + MCU_EXT);
+    }
     hd63701_init(&B.mcu, MCU_CLOCK, HD_HD63701V);
-    memcpy(B.mcu.rom + 0x1000, buf, 0x1000);            // the CUS60 at $f000
-    memcpy(B.snd + 0x8000, buf + 0x1000, MCU_EXT);      // its program at $8000
+    if (ok) {
+        memcpy(B.mcu.rom + 0x1000, buf, 0x1000);        // the CUS60 at $f000
+        memcpy(B.snd, buf + 0x1000, MCU_EXT);           // its program at $8000
+    }
     arc_layout cl = {8, 8, 0x200, 2, 128, false, false, false, {0, 4}, kCharX, kCharY};
-    memset(buf, 0, 0x2000);
-    ok = ok && ARC_LOAD(kChars, buf, 0x2000);
-    if (ok) B.chars = arc_gfx_decode(&cl, buf, 0x2000);
-    // the tiles: the third plane unpacked as baraduke_hw.pas does
-    memset(t, 0, 0x10000);
-    if (METRO) memset(t + 0x8000, 0xff, 0x4000);
-    ok = ok && ARC_LOAD(kTiles, t, 0xc000);
-    if (METRO) memset(t + 0x8000, 0xff, 0x4000);
-    for (int f = 0x2000; f <= 0x3fff; f++) {
-        t[0x8000 + f + 0x2000] = t[0x8000 + f];
-        t[0x8000 + f + 0x4000] = (uint8_t)(t[0x8000 + f] << 4);
+    if (ok) {
+        memset(buf, 0, 0x2000);
+        ok = ARC_LOAD(kChars, buf, 0x2000) && (B.chars = gfx_blob("chars", &cl, buf, 0x2000, ARC_ROM_KEY(kChars, 1)));
     }
-    for (int f = 0; f <= 0x1fff; f++) t[0x8000 + f + 0x2000] = (uint8_t)(t[0x8000 + f] << 4);
-    arc_layout tl = {8, 8, 0x400, 3, 128, false, false, false, {0x8000 * 8, 0, 4}, kTileX, kTileY};
-    for (int l = 0; l < 2 && ok; l++) {
-        memset(bank, 0, 0x10000);
-        memcpy(bank, t + l * 0x4000, 0x4000);
-        memcpy(bank + 0x8000, t + 0x8000, 0x8000);
-        B.tiles[l] = arc_gfx_decode(&tl, bank, 0x10000);
+    if (ok) {
+        memset(buf, 0, 0x1000);
+        ok = ARC_LOAD(kProm, buf, 0x1000);
     }
-    memset(buf, 0, 0x10000);
-    ok = ok && ARC_LOAD(kSprites, buf, SPRITES * 128);
-    arc_layout sl = {16, 16, SPRITES, 4, 1024, false, false, false, {0, 1, 2, 3}, kSprX, kSprY};
-    if (ok) B.sprites = arc_gfx_decode(&sl, buf, SPRITES * 128);
-    memset(buf, 0, 0x1000);
-    ok = ok && ARC_LOAD(kProm, buf, 0x1000);
     for (int f = 0; f < 0x800 && ok; f++) {
         const uint8_t lo = buf[f], hi = buf[f + 0x800];
         const int r = weight(hi & 15), g = weight(lo & 15), b = weight(lo >> 4);
         B.pal[f] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
     }
     free(buf);
+    // the tiles: the third plane unpacked as baraduke_hw.pas does, each
+    // layer's bank (its 16 KB and the third plane's 32 KB) a blob decoded
+    uint8_t *t = ok ? (uint8_t *)calloc(1, 0x10000) : NULL;
+    if (!t) ok = false;
+    if (ok) {
+        if (METRO) memset(t + 0x8000, 0xff, 0x4000);
+        ok = ARC_LOAD(kTiles, t, 0xc000);
+        if (METRO) memset(t + 0x8000, 0xff, 0x4000);
+        for (int f = 0x2000; f <= 0x3fff; f++) {
+            t[0x8000 + f + 0x2000] = t[0x8000 + f];
+            t[0x8000 + f + 0x4000] = (uint8_t)(t[0x8000 + f] << 4);
+        }
+        for (int f = 0; f <= 0x1fff; f++) t[0x8000 + f + 0x2000] = (uint8_t)(t[0x8000 + f] << 4);
+    }
+    arc_layout tl = {8, 8, 0x400, 3, 128, false, false, false, {0x8000 * 8, 0, 4}, kTileX, kTileY};
+    for (int l = 0; l < 2 && ok; l++) {
+        static const char *const kBank[2] = {"bank0", "bank1"}, *const kName[2] = {"tiles0", "tiles1"};
+        arc_blob b;
+        if (arc_blob_begin(&b, kBank[l], 0x10000, ARC_ROM_KEY(kTiles, 10 + l))) {
+            arc_blob_write(&b, 0, t + l * 0x4000, 0x4000);
+            arc_blob_write(&b, 0x8000, t + 0x8000, 0x8000);
+        }
+        const uint8_t *bank = arc_blob_done(&b, kBank[l]);
+        ok = bank && (B.tiles[l] = gfx_blob(kName[l], &tl, bank, 0x10000, ARC_ROM_KEY(kTiles, 20 + l)));
+        arc_blob_free(bank);
+    }
     free(t);
-    free(bank);
-    if (!ok || !B.chars || !B.tiles[0] || !B.tiles[1] || !B.sprites) return false;
-    memset(B.text_dirty, 1, sizeof B.text_dirty);
-    memset(B.tile_dirty, 1, sizeof B.tile_dirty);
+    arc_layout sl = {16, 16, SPRITES, 4, 1024, false, false, false, {0, 1, 2, 3}, kSprX, kSprY};
+    if (ok) {
+        const uint8_t *raw = ARC_ROM_BLOB("sprites.raw", kSprites, SPRITES * 128);
+        ok = raw && (B.sprites = gfx_blob("sprites", &sl, raw, SPRITES * 128, ARC_ROM_KEY(kSprites, 1)));
+        arc_blob_free(raw);
+    }
+    if (!ok || !arc_lazy_init(&B.lazy, W, H, ARC_SMALL ? 16 : H, band_render)) return false;
+    arc_frame_row_hook = frame_row;
     B.dsw_a = B.dsw_b = B.dsw_c = 0xff;
     B.cpu.read = main_rd;
     B.cpu.write = main_wr;
@@ -427,7 +453,7 @@ int arc_run_frame(const int16_t **audio)
             hd63701_set_irq(&B.mcu, HD_HOLD);
             if (B.copy_sprites) {
                 for (int i = 0; i < 0x80; i++)
-                    for (int j = 10; j <= 15; j++) B.mem[0x1800 + i * 0x10 + j] = B.mem[0x1800 + i * 0x10 + j - 6];
+                    for (int j = 10; j <= 15; j++) B.mram[0x1800 + i * 0x10 + j] = B.mram[0x1800 + i * 0x10 + j - 6];
                 B.copy_sprites = false;
             }
         }
@@ -438,7 +464,7 @@ int arc_run_frame(const int16_t **audio)
     return B.naudio;
 }
 
-const uint16_t *arc_frame(void) { return B.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 void arc_input(const arc_in *in)
 {
