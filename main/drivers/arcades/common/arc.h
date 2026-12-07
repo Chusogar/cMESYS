@@ -164,6 +164,29 @@ static inline uint16_t *arc_fb_row(const arc_fb *f, int y)
 }
 static inline const uint16_t *arc_fb_whole(const arc_fb *f) { return f->split >= f->h ? f->part[0] : NULL; }
 extern const uint16_t *(*arc_frame_row_hook)(int y);
+
+// A picture made a band of rows at a time as it is shown (ARC_SMALL: no
+// frame buffer). The core keeps what its renderer reads as of the frame's
+// end (a copy, when the CPUs run on past it), calls arc_lazy_frame() then,
+// and its frame_row hook returns arc_lazy_row(): render(y0, y1, rows) draws
+// the picture's rows y0 to y1 - 1 into `rows` (w wide).
+typedef struct {
+    uint16_t *buf;
+    int w, h, rows, band;
+    void (*render)(int y0, int y1, uint16_t *rows);
+} arc_lazy;
+bool arc_lazy_init(arc_lazy *l, int w, int h, int rows, void (*render)(int y0, int y1, uint16_t *rows));
+static inline void arc_lazy_frame(arc_lazy *l) { l->band = -1; }
+static inline const uint16_t *arc_lazy_row(arc_lazy *l, int y)
+{
+    const int b = y / l->rows;
+    if (b != l->band) {
+        const int y0 = b * l->rows, y1 = y0 + l->rows < l->h ? y0 + l->rows : l->h;
+        l->render(y0, y1, l->buf);
+        l->band = b;
+    }
+    return l->buf + (size_t)(y % l->rows) * l->w;
+}
 // a row of the last frame (the frontends)
 static inline const uint16_t *arc_frame_row(int y)
 {

@@ -266,6 +266,13 @@ const uint8_t *arc_rom_blob(const char *name, const arc_rom *roms, int n, uint32
     return arc_rom_blob_fill(name, roms, n, size, 0);
 }
 
+bool arc_lazy_init(arc_lazy *l, int w, int h, int rows, void (*render)(int y0, int y1, uint16_t *rows))
+{
+    l->w = w, l->h = h, l->rows = rows, l->render = render, l->band = -1;
+    l->buf = (uint16_t *)calloc((size_t)w * (size_t)rows, 2);
+    return l->buf != NULL;
+}
+
 bool arc_fb_init(arc_fb *f, int w, int h)
 {
     f->w = w;
