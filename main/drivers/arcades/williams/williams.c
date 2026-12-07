@@ -533,12 +533,7 @@ static const uint16_t *frame_row(int y) { return arc_fb_row(&S.fb, y); }
 
 bool arc_init(void)
 {
-#if ARC_SMALL
-    if (!(S_ = (struct state *)calloc(1, sizeof(struct state))) || !(S.pix8 = (uint8_t *)calloc(W * H, 1))) return false;
-#else
-    if (!(S_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&S.fb, W, H)) return false;
-#endif
-    arc_frame_row_hook = frame_row;
+    if (!(S_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
     enum { NP = sizeof kPieces / sizeof kPieces[0] };
     arc_rom pieces[NP];
     for (int i = 0; i < NP; i++) pieces[i] = (arc_rom){kPieces[i].name, kPieces[i].size, kPieces[i].at, 0};
@@ -549,6 +544,13 @@ bool arc_init(void)
 #ifndef NO_SND_MIRROR
     if (snd_len == 0x800) memcpy(S.snd_rom, S.snd_rom + 0x800, 0x800);
 #endif
+    // the picture last (the ROMs' buffers gone by then: the CYD's heap)
+#if ARC_SMALL
+    if (!(S.pix8 = (uint8_t *)calloc(W * H, 1))) return false;
+#else
+    if (!arc_fb_init(&S.fb, W, H)) return false;
+#endif
+    arc_frame_row_hook = frame_row;
     // BBGGGRRR through the resistors (1200, 560, 330 / 560, 330)
     static const float R[3] = {1200.f, 560.f, 330.f}, B[2] = {560.f, 330.f};
     for (int f = 0; f < 256; f++) {

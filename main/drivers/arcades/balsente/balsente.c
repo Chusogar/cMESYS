@@ -872,14 +872,16 @@ static bool noise(void)
 
 bool arc_init(void)
 {
-    if (!(B_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&B.fb, W, H)) return false;
-    arc_frame_row_hook = frame_row;
+    if (!(B_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
     if (!main_rom()) return false;
     if (!(B.sprite_rom = ARC_ROM_BLOB("sprites", kSprites, SPRITES_END))) return false;
     B.sprite_mask = SPRITES_END - 1;
     memset(B.sound_rom, 0xff, sizeof B.sound_rom);
     if (!ARC_LOAD(kSound, B.sound_rom, sizeof B.sound_rom)) return false;
     if (!noise()) return false;
+    // the picture last (the ROMs' buffers gone by then: the CYD's heap)
+    if (!arc_fb_init(&B.fb, W, H)) return false;
+    arc_frame_row_hook = frame_row;
     game_init();
     B.dsw_h = B.dsw_g = 0xff;
     B.in0 = 0xff;

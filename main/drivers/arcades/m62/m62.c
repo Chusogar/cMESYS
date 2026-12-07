@@ -568,8 +568,7 @@ static void build_palette(const uint8_t *prom)
 
 bool arc_init(void)
 {
-    if (!(M_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&M.fb, FW, H)) return false;
-    arc_frame_row_hook = frame_row;
+    if (!(M_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
     uint8_t *prom = (uint8_t *)calloc(1, 0x800);
     if (!prom || !ARC_LOAD(kPal, prom, 0x800)) return false;
     build_palette(prom);
@@ -600,6 +599,9 @@ bool arc_init(void)
 #else
     if (!(M.chars = ARC_ROM_BLOB("chars", kChars, CHARS * 24))) return false;
 #endif
+    // the picture last (the buffers gone by then: the CYD's heap)
+    if (!arc_fb_init(&M.fb, FW, H)) return false;
+    arc_frame_row_hook = frame_row;
     M.main.read = main_read;
     M.main.write = main_write;
     M.main.in = main_in;

@@ -1225,8 +1225,7 @@ static const uint16_t *frame_row(int y) { return arc_fb_row(&V.fb, y); }
 
 bool arc_init(void)
 {
-    if (!(V_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&V.fb, W, H)) return false;
-    arc_frame_row_hook = frame_row;
+    if (!(V_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
     if (!ARC_LOAD(kCpu, V.rom, sizeof V.rom)) return false;
 #if HAS_PROM
     V.has_prom = arc_load(kProm, (int)(sizeof kProm / sizeof kProm[0]), V.prom, sizeof V.prom);
@@ -1241,6 +1240,9 @@ bool arc_init(void)
     ay8910_set_amplitude(&V.psg, 1.0f);
 #endif
     if (!load_samples()) return false;
+    // the picture last (the buffers gone by then: the CYD's heap)
+    if (!arc_fb_init(&V.fb, W, H)) return false;
+    arc_frame_row_hook = frame_row;
     V.noise_lfsr = 0x1ffff;             // (not on a reset, as dsp-cpp)
     V.cpu.read = rd;
     V.cpu.write = wr;

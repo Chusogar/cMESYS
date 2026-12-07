@@ -491,13 +491,15 @@ static const uint16_t *frame_row(int y) { return arc_fb_row(&M.fb, y); }
 
 bool arc_init(void)
 {
-    if (!(M_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&M.fb, FW, FH)) return false;
-    arc_frame_row_hook = frame_row;
+    if (!(M_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
     memset(M.sound_rom, 0xff, sizeof M.sound_rom);
     if (!(M.rom = ARC_ROM_BLOB_FILL("main", kMain, 0x10000, 0xff)) || !ARC_LOAD(kSnd, M.sound_rom, 0x4000) ||
         !(M.chars = ARC_ROM_BLOB("chars", kChars, CHAR_BYTES)) || !(M.sprites = ARC_ROM_BLOB("sprites", kSprites, SPRITE_BYTES)))
         return false;
     memcpy(M.ram, M.rom + 0xe000, sizeof M.ram);
+    // the picture last (the ROMs' buffers gone by then: the CYD's heap)
+    if (!arc_fb_init(&M.fb, FW, FH)) return false;
+    arc_frame_row_hook = frame_row;
     // (dsp-cpp: the ROM image of 0x10000 bytes over the whole space, 0xff where none)
     const int bank = SPRITES * 32 * 32;
     for (int i = 0; i < 4; i++) {
