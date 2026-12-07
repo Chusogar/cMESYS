@@ -161,8 +161,22 @@ static void stream_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
     arc_blob_write(stream_blob, stream_at + off, p, n);
 }
 
-bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
+static void blob_fill(arc_blob *b, uint32_t from, uint32_t to, uint8_t fill)
 {
+    uint8_t t[256];
+    memset(t, fill, sizeof t);
+    while (from < to && !b->err) {
+        const uint32_t k = to - from < sizeof t ? to - from : (uint32_t)sizeof t;
+        arc_blob_write(b, from, t, k);
+        from += k;
+    }
+}
+
+bool arc_blob_load(arc_blob *b, const arc_rom *r, int n) { return arc_blob_load_fill(b, r, n, 0); }
+
+bool arc_blob_load_fill(arc_blob *b, const arc_rom *r, int n, uint8_t fill)
+{
+    uint32_t pos = 0;                   // (fill: up to here written)
     // in order of offset, as the flash is written forward
     int order[64];
     if (n > 64) return false;
@@ -176,6 +190,9 @@ bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
     for (int k = 0; k < n; k++) {
         const arc_rom *e = &r[order[k]];
         if (!e->name) continue;
+        if (k && r[order[k - 1]].name && r[order[k - 1]].offset == e->offset && r[order[k - 1]].size == e->size &&
+            r[order[k - 1]].crc == e->crc)
+            continue;                   // the same ROM twice (MAME lists some so): once
         if (e->offset + e->size > b->size) {
             romfs_missing(arc_game.sets, e->name);
             return false;
@@ -183,6 +200,8 @@ bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
         // streamed in, a few KB at a time: no buffer of the ROM's size (the
         // flash cache's writes go forward: so do these, a file in order)
         if (b->cached) continue;
+        if (fill && e->offset > pos) blob_fill(b, pos, e->offset, fill);
+        if (e->offset + e->size > pos) pos = e->offset + e->size;
         bool got = false;
         for (const char *s = e->name; s && !got;) {     // the '|' alternatives, then by CRC (romfs)
             const char *bar = strchr(s, '|');
@@ -198,6 +217,7 @@ bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
         }
         if (!got) return false;
     }
+    if (fill && !b->cached) blob_fill(b, pos, b->size, fill);
     return true;
 }
 
@@ -221,17 +241,29 @@ void arc_blob_gfx(arc_blob *b, const arc_layout *l, const uint8_t *rom, size_t r
     free(px);
 }
 
-const uint8_t *arc_rom_blob(const char *name, const arc_rom *roms, int n, uint32_t size)
+const uint8_t *arc_blob_done(arc_blob *b, const char *name)
 {
-    arc_blob b;
-    if (arc_blob_begin(&b, name, size, arc_rom_key(roms, n, size)) && !arc_blob_load(&b, roms, n)) b.err = true;
-    const uint8_t *p = arc_blob_end(&b);
+    const uint8_t *p = arc_blob_end(b);
     if (!p && !romfs_error()[0]) {      // (not a missing ROM: say which blob)
         char what[48];
         snprintf(what, sizeof what, "(%s: no room, or the flash)", name);
         romfs_missing(arc_game.sets, what);
     }
     return p;
+}
+
+const uint8_t *arc_rom_blob_fill(const char *name, const arc_rom *roms, int n, uint32_t size, uint8_t fill)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, name, size, arc_rom_key(roms, n, size ^ ((uint32_t)fill << 24))) &&
+        !arc_blob_load_fill(&b, roms, n, fill))
+        b.err = true;
+    return arc_blob_done(&b, name);
+}
+
+const uint8_t *arc_rom_blob(const char *name, const arc_rom *roms, int n, uint32_t size)
+{
+    return arc_rom_blob_fill(name, roms, n, size, 0);
 }
 
 bool arc_fb_init(arc_fb *f, int w, int h)

@@ -13,6 +13,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// ARC_SMALL: a board with no PSRAM (the CYD: some 250 KB of heap, a 320 x
+// 240 panel). The cores whose picture is larger than the panel draw it there
+// at half size (every other row and column), which is what the panel shows.
+#if !defined(ARC_SMALL) && defined(ESP_PLATFORM)
+#include "sdkconfig.h"
+#if !CONFIG_SPIRAM
+#define ARC_SMALL 1
+#endif
+#endif
+
 #ifndef ARC_VARIANT
 #define ARC_VARIANT 0
 #endif
@@ -120,10 +130,15 @@ void arc_blob_write(arc_blob *b, uint32_t off, const void *src, uint32_t n);
 // the ROMs of a list at their offsets (a file at a time through RAM)
 bool arc_blob_load(arc_blob *b, const arc_rom *roms, int n);
 #define ARC_BLOB_LOAD(b, list) arc_blob_load(b, list, (int)(sizeof list / sizeof list[0]))
+// the same, what no ROM covers `fill` (0xff: an EPROM's blank)
+bool arc_blob_load_fill(arc_blob *b, const arc_rom *roms, int n, uint8_t fill);
 // decoded elements, from element `first` on
 void arc_blob_gfx(arc_blob *b, const arc_layout *l, const uint8_t *rom, size_t rom_len, int first);
 // NULL: no memory, or the flash failed
 const uint8_t *arc_blob_end(arc_blob *b);
+// arc_blob_end, and when it fails with no ROM missing, romfs_error() says the
+// blob had no room (the CYD's flash cache full) or the flash failed
+const uint8_t *arc_blob_done(arc_blob *b, const char *name);
 // done with a blob that was only a step (raw ROMs decoded into another)
 void arc_blob_free(const uint8_t *p);
 // a key for a ROM list (its CRCs, sizes and offsets): the blob is rebuilt when they change
@@ -132,6 +147,9 @@ uint32_t arc_rom_key(const arc_rom *roms, int n, uint32_t seed);
 // A ROM list as a blob (ROMs of `size` bytes): NULL when missing
 const uint8_t *arc_rom_blob(const char *name, const arc_rom *roms, int n, uint32_t size);
 #define ARC_ROM_BLOB(name, list, size) arc_rom_blob(name, list, (int)(sizeof list / sizeof list[0]), size)
+const uint8_t *arc_rom_blob_fill(const char *name, const arc_rom *roms, int n, uint32_t size, uint8_t fill);
+#define ARC_ROM_BLOB_FILL(name, list, size, fill) \
+    arc_rom_blob_fill(name, list, (int)(sizeof list / sizeof list[0]), size, fill)
 
 // The picture in one block, or two when no piece of RAM is that large (the
 // CYD): rows [0, split) in part[0], the rest in part[1]. A core with one sets
