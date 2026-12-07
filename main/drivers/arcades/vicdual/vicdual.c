@@ -12,6 +12,7 @@
 // and headon2s is MAME's set, the Sidam bootleg of Head On 2, on the Head
 // On board without colours (dsp-cpp's headon2s wants another set).
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../common/arc.h"
@@ -320,7 +321,7 @@ static const arc_rom kMusic[] = {{"epr-412.u5", 0x400, 0, 0x0dbaa2b0}};
 static const uint16_t kPens565[8] = {0x0000, 0x07e0, 0x001f, 0x07ff, 0xf800, 0xffe0, 0xf81f, 0xffff};
 static const double kPi = 3.14159265358979323846;
 
-typedef struct { float *data; int len; } wave_t;
+typedef struct { const float *data; int len; } wave_t;
 typedef struct { int sample; double pos; bool loop; } chan_t;
 typedef struct { double ramp_car, ramp_hi, cap; bool charging; int div2, div4, div3; } car_t;
 typedef struct {
@@ -337,7 +338,7 @@ static struct state {
     zd_z80 cpu;
     uint8_t rom[0x4000], videoram[0x400], ram[0x400], safari_ram[0x1000], charram[0x800], prom[0x20];
     bool has_prom;
-    uint16_t *fb;
+    arc_fb fb;                          // (in bands when the heap is in pieces)
     arc_in host;
     bool prev_coin, prev_select, game_select;
     uint8_t coin_status, palette_bank, samurai_prot, tranqgun_prot, port1, port2;
@@ -363,15 +364,12 @@ static struct state {
 #define V (*V_)
 
 // ---------------------------------------------------------------------------
-// The synthesized stand-ins for MAME's samples (dsp-cpp's)
+// The synthesized stand-ins for MAME's samples (dsp-cpp's). Each one is
+// made a sample at a time by a tree of generators (as dsp-cpp's arrays,
+// float for float) into a blob: the CYD keeps them in the flash, where they
+// are made on the first boot (some 1 MB of them, more than its heap).
 
 #define SEC(s) ((int)((s) * RATE))
-
-static wave_t wave_new(int n)
-{
-    wave_t w = {(float *)calloc((size_t)(n > 0 ? n : 1), sizeof(float)), n};
-    return w;
-}
 
 static float rng_next(uint32_t *s)
 {
@@ -381,95 +379,133 @@ static float rng_next(uint32_t *s)
     return (float)(int32_t)*s / 2147483648.0f;
 }
 
-static wave_t noise_burst(double len, double decay, double cutoff, double gain)
-{
-    wave_t w = wave_new(SEC(len));
-    uint32_t r = 0x12345678u;
-    const double a = 1.0 - exp(-2.0 * kPi * cutoff / RATE);
-    double lp = 0, lp2 = 0;
-    for (int i = 0; i < w.len; i++) {
-        const double t = (double)i / RATE;
-        lp += a * (rng_next(&r) - lp);
-        lp2 += a * (lp - lp2);
-        w.data[i] = (float)(lp2 * gain * 3.0 * exp(-t / decay));
-    }
-    return w;
-}
+enum { G_NOISE, G_SWEEP, G_METAL, G_WARBLE, G_NOTES, G_MIX };
+typedef struct gen {
+    int kind, len, i;                       // its samples, the next one
+    double p[6];                            // the parameters
+    double freqs[8];                        // (a copy: synth's lists are compound literals)
+    int nf;
+    double ph, lp, lp2, a;                  // the state
+    uint32_t r;
+    struct gen *kid[2];                     // G_MIX: two at offsets at[] (kid[1] may be NULL); G_NOTES: the note
+    int at[2];
+} gen;
 
-static wave_t sweep(double len, double f0, double f1, double decay, bool square, double gain)
+static gen *gen_new(int kind, int len)
 {
-    wave_t w = wave_new(SEC(len));
-    double ph = 0;
-    for (int i = 0; i < w.len; i++) {
-        const double t = (double)i / RATE;
-        const double f = f0 + (f1 - f0) * (t / len);
-        ph += f / RATE;
-        ph -= floor(ph);
-        const double v = square ? (ph < 0.5 ? 1.0 : -1.0) : sin(2 * kPi * ph);
-        w.data[i] = (float)(v * gain * exp(-t / decay));
+    gen *g = (gen *)calloc(1, sizeof *g);
+    if (g) {
+        g->kind = kind;
+        g->len = len;
     }
-    return w;
-}
-
-static wave_t notes(const double *freqs, int n, double each, double gain)
-{
-    const int per = SEC(each);
-    wave_t w = wave_new(per * n);
-    for (int k = 0; k < n; k++) {
-        wave_t s = sweep(each, freqs[k], freqs[k], each * 0.9, true, gain);
-        memcpy(w.data + k * per, s.data, (size_t)s.len * sizeof(float));
-        free(s.data);
-    }
-    return w;
-}
-
-static wave_t metallic(double len, const double *freqs, int n, double decay, double gain)
-{
-    wave_t w = wave_new(SEC(len));
-    for (int i = 0; i < w.len; i++) {
-        const double t = (double)i / RATE;
-        double v = 0;
-        for (int k = 0; k < n; k++) v += sin(2 * kPi * freqs[k] * t) / (1 + k);
-        w.data[i] = (float)(v * gain * exp(-t / decay));
-    }
-    return w;
-}
-
-static wave_t with_gap(wave_t w, double total)
-{
-    const int n = SEC(total);
-    if (n <= w.len) return w;
-    wave_t g = wave_new(n);
-    memcpy(g.data, w.data, (size_t)w.len * sizeof(float));
-    free(w.data);
     return g;
 }
-
-static wave_t mix(wave_t a, wave_t b)
+static void gen_free(gen *g)
 {
-    wave_t w = wave_new(a.len > b.len ? a.len : b.len);
-    for (int i = 0; i < a.len; i++) w.data[i] += a.data[i];
-    for (int i = 0; i < b.len; i++) w.data[i] += b.data[i];
-    free(a.data);
-    free(b.data);
-    return w;
+    if (!g) return;
+    gen_free(g->kid[0]);
+    gen_free(g->kid[1]);
+    free(g);
 }
 
-static wave_t warble(double len, double f, double depth, double rate, double gain)
+static gen *noise_burst(double len, double decay, double cutoff, double gain)
 {
-    wave_t w = wave_new(SEC(len));
-    double ph = 0;
-    for (int i = 0; i < w.len; i++) {
-        const double t = (double)i / RATE;
-        ph += (f + depth * sin(2 * kPi * rate * t)) / RATE;
-        ph -= floor(ph);
-        w.data[i] = (float)((ph < 0.5 ? 1.0 : -1.0) * gain);
+    gen *g = gen_new(G_NOISE, SEC(len));
+    if (g) {
+        g->p[0] = decay, g->p[1] = gain;
+        g->r = 0x12345678u;
+        g->a = 1.0 - exp(-2.0 * kPi * cutoff / RATE);
     }
-    return w;
+    return g;
+}
+static gen *sweep(double len, double f0, double f1, double decay, bool square, double gain)
+{
+    gen *g = gen_new(G_SWEEP, SEC(len));
+    if (g) g->p[0] = len, g->p[1] = f0, g->p[2] = f1, g->p[3] = decay, g->p[4] = square, g->p[5] = gain;
+    return g;
+}
+static gen *notes(const double *freqs, int n, double each, double gain)
+{
+    gen *g = gen_new(G_NOTES, SEC(each) * n);
+    if (g) memcpy(g->freqs, freqs, (size_t)n * sizeof *freqs), g->nf = n, g->p[0] = each, g->p[1] = gain;
+    return g;
+}
+static gen *metallic(double len, const double *freqs, int n, double decay, double gain)
+{
+    gen *g = gen_new(G_METAL, SEC(len));
+    if (g) memcpy(g->freqs, freqs, (size_t)n * sizeof *freqs), g->nf = n, g->p[0] = decay, g->p[1] = gain;
+    return g;
+}
+static gen *warble(double len, double f, double depth, double rate, double gain)
+{
+    gen *g = gen_new(G_WARBLE, SEC(len));
+    if (g) g->p[0] = f, g->p[1] = depth, g->p[2] = rate, g->p[3] = gain;
+    return g;
+}
+// a at 0 and b at `at` (b may be NULL), `len` samples (at least theirs)
+static gen *mix_at(gen *a, gen *b, int at, int len)
+{
+    gen *g = gen_new(G_MIX, len);
+    if (!g || !a) {
+        gen_free(a);
+        gen_free(b);
+        free(g);
+        return NULL;
+    }
+    g->kid[0] = a, g->kid[1] = b, g->at[1] = at;
+    if (a->len > g->len) g->len = a->len;
+    if (b && at + b->len > g->len) g->len = at + b->len;
+    return g;
+}
+static gen *mix(gen *a, gen *b) { return b ? mix_at(a, b, 0, 0) : (gen_free(a), NULL); }
+static gen *with_gap(gen *w, double total) { return w ? mix_at(w, NULL, 0, SEC(total)) : NULL; }
+
+static float gen_next(gen *g)
+{
+    const int i = g->i++;
+    const double t = (double)i / RATE;
+    switch (g->kind) {
+    case G_NOISE:
+        g->lp += g->a * (rng_next(&g->r) - g->lp);
+        g->lp2 += g->a * (g->lp - g->lp2);
+        return (float)(g->lp2 * g->p[1] * 3.0 * exp(-t / g->p[0]));
+    case G_SWEEP: {
+        const double len = g->p[0], f = g->p[1] + (g->p[2] - g->p[1]) * (t / len);
+        g->ph += f / RATE;
+        g->ph -= floor(g->ph);
+        const double v = g->p[4] != 0 ? (g->ph < 0.5 ? 1.0 : -1.0) : sin(2 * kPi * g->ph);
+        return (float)(v * g->p[5] * exp(-t / g->p[3]));
+    }
+    case G_METAL: {
+        double v = 0;
+        for (int k = 0; k < g->nf; k++) v += sin(2 * kPi * g->freqs[k] * t) / (1 + k);
+        return (float)(v * g->p[1] * exp(-t / g->p[0]));
+    }
+    case G_WARBLE:
+        g->ph += (g->p[0] + g->p[1] * sin(2 * kPi * g->p[2] * t)) / RATE;
+        g->ph -= floor(g->ph);
+        return (float)((g->ph < 0.5 ? 1.0 : -1.0) * g->p[3]);
+    case G_NOTES: {                         // a square sweep each, one after another
+        const int per = SEC(g->p[0]), k = i / per;
+        if (i % per == 0) {
+            gen_free(g->kid[0]);
+            g->kid[0] = sweep(g->p[0], g->freqs[k], g->freqs[k], g->p[0] * 0.9, true, g->p[1]);
+        }
+        return g->kid[0] && g->kid[0]->i < g->kid[0]->len ? gen_next(g->kid[0]) : 0.0f;
+    }
+    default: {                              // G_MIX: as dsp-cpp's arrays added up (0 + a + b, in float)
+        float v = 0.0f;
+        for (int k = 0; k < 2; k++) {
+            gen *c = g->kid[k];
+            if (c && i >= g->at[k] && c->i < c->len) v += gen_next(c);
+        }
+        return v;
+    }
+    }
 }
 
 #define F(...) (const double[]){__VA_ARGS__}, (int)(sizeof((const double[]){__VA_ARGS__}) / sizeof(double))
-static wave_t synth(const char *n)
+static gen *synth(const char *n)
 {
 #define IS(s) (strcmp(n, s) == 0)
     if (IS("longex")) return noise_burst(1.8, 0.6, 350, 0.9);
@@ -495,12 +531,8 @@ static wave_t synth(const char *n)
     if (IS("gate")) return warble(0.5, 120, 30, 16, 0.4);
     if (IS("birth")) return sweep(0.6, 200, 1400, 0.5, true, 0.4);
     if (IS("hbeat")) {
-        wave_t a = sweep(0.09, 55, 45, 0.05, false, 0.9), b = sweep(0.09, 50, 40, 0.05, false, 0.8), w = wave_new(SEC(0.85));
-        for (int i = 0; i < a.len; i++) w.data[i] += a.data[i];
-        for (int i = 0; i < b.len; i++) w.data[SEC(0.2) + i] += b.data[i];
-        free(a.data);
-        free(b.data);
-        return w;
+        gen *a = sweep(0.09, 55, 45, 0.05, false, 0.9), *b = sweep(0.09, 50, 40, 0.05, false, 0.8);
+        return b ? mix_at(a, b, SEC(0.2), SEC(0.85)) : (gen_free(a), NULL);
     }
     if (IS("movmaze")) return warble(0.4, 90, 25, 6, 0.35);
     if (IS("bear")) return mix(sweep(0.5, 95, 70, 0.3, true, 0.4), noise_burst(0.5, 0.3, 400, 0.4));
@@ -526,10 +558,37 @@ static wave_t synth(const char *n)
     if (IS("SND_CODE")) return with_gap(sweep(0.05, 1800, 1800, 0.04, true, 0.3), 0.12);
     if (IS("SND_BOAT")) return warble(0.5, 70, 10, 5, 0.3);
 #undef IS
-    return (wave_t){NULL, 0};
+    return NULL;
 }
 
-static void load_samples(void)
+// a sample as a blob (its floats); false: no memory, or the flash failed
+static bool make_sample(const char *name, wave_t *w)
+{
+    gen *g = synth(name);
+    *w = (wave_t){NULL, 0};
+    if (!g) return false;
+    const int len = g->len;
+    uint32_t key = 0x56445331u;             // (the generators' version, and the name)
+    for (const char *c = name; *c; c++) key = (key ^ (uint8_t)*c) * 16777619u;
+    char bn[32];
+    snprintf(bn, sizeof bn, "s_%s", name);
+    arc_blob b;
+    if (arc_blob_begin(&b, bn, (uint32_t)(len > 0 ? len : 1) * 4u, key)) {
+        float t[256];
+        for (int i = 0; i < len; i += 256) {
+            const int k = len - i < 256 ? len - i : 256;
+            for (int j = 0; j < k; j++) t[j] = gen_next(g);
+            arc_blob_write(&b, (uint32_t)i * 4u, t, (uint32_t)k * 4u);
+        }
+    }
+    gen_free(g);
+    const float *d = (const float *)arc_blob_done(&b, bn);
+    if (!d) return false;
+    *w = (wave_t){d, len};
+    return true;
+}
+
+static bool load_samples(void)
 {
     static const char *const depthch[] = {"longex", "shortex", "spray", "bonus", "sonar", NULL};
     static const char *const invinco[] = {"saucer", "move1", "move2", "fire", "invhit", "shiphit", "move3", "move4", NULL};
@@ -540,7 +599,9 @@ static void load_samples(void)
     const char *const *names = GAME == G_DEPTHCHARGE ? depthch : (GAME == G_INVINCO || GAME == G_INVINCOHEADON2 || GAME == G_INVINCODEEPSCAN) ? invinco
                              : GAME == G_PULSAR ? pulsar : GAME == G_CARNIVAL ? carnival : GAME == G_NSUB ? nsub : NULL;
     V.nsamples = 0;
-    for (int i = 0; names && names[i]; i++) V.samples[V.nsamples++] = synth(names[i]);
+    for (int i = 0; names && names[i]; i++)
+        if (!make_sample(names[i], &V.samples[V.nsamples++])) return false;
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1152,17 +1213,20 @@ static void render_line(int y)
             const uint16_t c = ((bits << b) & 0x80) ? fore : back;
             const int x = col * 8 + b;
 #if ROTATED
-            V.fb[(NW - 1 - x) * W + y] = c;
+            arc_fb_row(&V.fb, NW - 1 - x)[y] = c;
 #else
-            V.fb[y * W + x] = c;
+            arc_fb_row(&V.fb, y)[x] = c;
 #endif
         }
     }
 }
 
+static const uint16_t *frame_row(int y) { return arc_fb_row(&V.fb, y); }
+
 bool arc_init(void)
 {
-    if (!(V_ = (struct state *)calloc(1, sizeof(struct state))) || !(V.fb = (uint16_t *)calloc(W * H, 2))) return false;
+    if (!(V_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&V.fb, W, H)) return false;
+    arc_frame_row_hook = frame_row;
     if (!ARC_LOAD(kCpu, V.rom, sizeof V.rom)) return false;
 #if HAS_PROM
     V.has_prom = arc_load(kProm, (int)(sizeof kProm / sizeof kProm[0]), V.prom, sizeof V.prom);
@@ -1176,7 +1240,7 @@ bool arc_init(void)
     ay8910_init(&V.psg, 3579545 / 3, RATE);
     ay8910_set_amplitude(&V.psg, 1.0f);
 #endif
-    load_samples();
+    if (!load_samples()) return false;
     V.noise_lfsr = 0x1ffff;             // (not on a reset, as dsp-cpp)
     V.cpu.read = rd;
     V.cpu.write = wr;
@@ -1219,7 +1283,7 @@ void arc_reset(void)
     V.music_data = V.music_bus = 0;
     V.music_acc = 0;
 #endif
-    for (int i = 0; i < W * H; i++) V.fb[i] = 0;
+    for (int y = 0; y < H; y++) memset(arc_fb_row(&V.fb, y), 0, W * 2);
 }
 
 int arc_run_frame(const int16_t **audio)
@@ -1262,7 +1326,7 @@ int arc_run_frame(const int16_t **audio)
     return V.naudio;
 }
 
-const uint16_t *arc_frame(void) { return V.fb; }
+const uint16_t *arc_frame(void) { return arc_fb_whole(&V.fb); }
 
 void arc_input(const arc_in *in)
 {
