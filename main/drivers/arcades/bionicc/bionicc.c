@@ -55,17 +55,25 @@ static const int kSprX[16] = {0, 1, 2, 3, 4, 5, 6, 7, 128, 129, 130, 131, 132, 1
 static const int kSprY[16] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120};
 
 // the machine on the heap (calloc in arc_init: the ESP32's DRAM is short)
+// what the picture is drawn from, as at line 240
+typedef struct {
+    uint8_t tx_ram[0x1000], fg_ram[0x4000], bg_ram[0x4000];
+    uint16_t sprite_buf[0x280], palette[0x400], scroll[4];
+    bool flip;
+} view;
+
 static struct state {
     zd_z80 sound;
     mcs51 mcu;
     ym2151 ym;
-    uint8_t *rom, *chars, *bg_tiles, *fg_tiles, *sprites;
+    const uint8_t *rom, *sound_rom, *chars, *bg_tiles, *fg_tiles, *sprites;   // blobs (the CYD: in the flash)
     uint8_t ram[0x1000], wram[0x4000], tx_ram[0x1000], fg_ram[0x4000], bg_ram[0x4000], pal_ram[0x800];
     uint16_t sprite_buf[0x280];
-    uint8_t sound_rom[0x8000], sound_ram[0x800];
+    uint8_t sound_ram[0x800];
     uint16_t palette[0x400];
     uint16_t scroll[4];
-    uint16_t *screen, *fb;
+    view *v;                            // the frame's state at line 240 (dsp-cpp draws it then; its own block)
+    arc_lazy lazy;                      // the picture, made a band at a time as shown
     bool flip;
     uint8_t audiocpu_to_mcu, mcu_to_audiocpu, mcu_p1, mcu_p3;
     uint16_t inputs, dsw;
@@ -219,18 +227,23 @@ static void mcu_ext_write(void *u, uint16_t off, uint8_t v)
 }
 
 // one tile into the 256x256 screen; mask bit n set = pen n transparent
+// the 256x256 composition's rows [B0, B1), into band (256 wide)
+static const view *V;
+static int B0, B1;
+static uint16_t *band;
+
 static void draw_tile(const uint8_t *src, int size, int x, int y, bool flipx, bool flipy, const uint16_t *pal, uint32_t mask)
 {
     for (int ty = 0; ty < size; ty++) {
         const int py = y + ty;
-        if (py < 0 || py >= 256) continue;
+        if (py < 0 || py >= 256 || py < B0 || py >= B1) continue;
         const uint8_t *row = src + (flipy ? size - 1 - ty : ty) * size;
         for (int tx = 0; tx < size; tx++) {
             const int px = x + tx;
             if (px < 0 || px >= 256) continue;
             const uint8_t pen = row[flipx ? size - 1 - tx : tx];
             if (mask & (1u << pen)) continue;
-            G.screen[py * 256 + px] = pal[pen];
+            band[(py - B0) * 256 + px] = pal[pen];
         }
     }
 }
@@ -241,13 +254,13 @@ static inline uint16_t word(const uint8_t *m, int i) { return (uint16_t)(m[i * 2
 // flip bits set), 1 its back half, 2 its front half
 static void draw_fg(int pass)
 {
-    const int fg_sx = G.scroll[0] & 0x3ff, fg_sy = G.scroll[1] & 0x3ff;
+    const int fg_sx = V->scroll[0] & 0x3ff, fg_sy = V->scroll[1] & 0x3ff;
     for (int ty = 0; ty < 17; ty++)
         for (int tx = 0; tx < 17; tx++) {
             const int col = ((fg_sx >> 4) + tx) & 63, row = ((fg_sy >> 4) + ty) & 63;
             const int idx = row * 64 + col;
-            const int attr = word(G.fg_ram, idx * 2 + 1) & 0xff;
-            const int code = ((attr & 7) << 8) | (word(G.fg_ram, idx * 2) & 0xff);
+            const int attr = word(V->fg_ram, idx * 2 + 1) & 0xff;
+            const int code = ((attr & 7) << 8) | (word(V->fg_ram, idx * 2) & 0xff);
             const bool behind = (attr & 0xc0) == 0xc0;
             if ((pass == 0) != behind) continue;
             const int group = behind ? 0 : (attr & 0x20) >> 5;
@@ -255,28 +268,28 @@ static void draw_fg(int pass)
             if (mask == 0xffff) continue;
             const bool fx = !behind && (attr & 0x80), fy = !behind && (attr & 0x40);
             draw_tile(G.fg_tiles + code * 256, 16, tx * 16 - (fg_sx & 15), ty * 16 - (fg_sy & 15), fx, fy,
-                      G.palette + 256 + ((attr & 0x18) >> 3) * 16, mask);
+                      V->palette + 256 + ((attr & 0x18) >> 3) * 16, mask);
         }
 }
 
-static void update_video(void)
+static void compose(void)
 {
     const uint16_t black = arc_rgb565(0);
-    for (int i = 0; i < 256 * 256; i++) G.screen[i] = black;
-    const int bg_sx = G.scroll[2] & 0x1ff, bg_sy = G.scroll[3] & 0x1ff;
+    for (int i = 0; i < (B1 - B0) * 256; i++) band[i] = black;
+    const int bg_sx = V->scroll[2] & 0x1ff, bg_sy = V->scroll[3] & 0x1ff;
     draw_fg(0);
     for (int ty = 0; ty < 33; ty++)
         for (int tx = 0; tx < 33; tx++) {
             const int col = ((bg_sx >> 3) + tx) & 63, row = ((bg_sy >> 3) + ty) & 63;
             const int idx = row * 64 + col;
-            const int attr = word(G.bg_ram, idx * 2 + 1) & 0xff;
-            const int code = ((attr & 7) << 8) | (word(G.bg_ram, idx * 2) & 0xff);
+            const int attr = word(V->bg_ram, idx * 2 + 1) & 0xff;
+            const int code = ((attr & 7) << 8) | (word(V->bg_ram, idx * 2) & 0xff);
             draw_tile(G.bg_tiles + code * 64, 8, tx * 8 - (bg_sx & 7), ty * 8 - (bg_sy & 7), (attr & 0x80) != 0,
-                      (attr & 0x40) != 0, G.palette + ((attr & 0x38) >> 3) * 16, 0x8000);
+                      (attr & 0x40) != 0, V->palette + ((attr & 0x38) >> 3) * 16, 0x8000);
         }
     draw_fg(1);
     for (int i = 0x9f; i >= 0; i--) {   // the last sprite first, pen 15 transparent
-        const uint16_t *s = &G.sprite_buf[i * 4];
+        const uint16_t *s = &V->sprite_buf[i * 4];
         const int code = s[0] & 0x7ff;
         if (code == 0x7ff) continue;
         const int attr = s[1];
@@ -284,50 +297,72 @@ static void update_video(void)
         if (sy & 0x100) sy -= 0x200;
         if (sx & 0x100) sx -= 0x200;
         draw_tile(G.sprites + code * 256, 16, sx, sy, (attr & 2) != 0, (attr & 1) != 0,
-                  G.palette + 512 + ((attr >> 2) & 0x0f) * 16, 0x8000);
+                  V->palette + 512 + ((attr >> 2) & 0x0f) * 16, 0x8000);
     }
     draw_fg(2);
     for (int idx = 0; idx < 0x400; idx++) {
-        const int attr = word(G.tx_ram, idx + 0x400) & 0xff;
-        const int code = ((attr & 0xc0) << 2) | (word(G.tx_ram, idx) & 0xff);
+        const int attr = word(V->tx_ram, idx + 0x400) & 0xff;
+        const int code = ((attr & 0xc0) << 2) | (word(V->tx_ram, idx) & 0xff);
         draw_tile(G.chars + code * 64, 8, (idx & 31) * 8, (idx >> 5) * 8, (attr & 0x10) != 0, (attr & 0x20) != 0,
-                  G.palette + 768 + (attr & 0x0f) * 4, 0x8);
+                  V->palette + 768 + (attr & 0x0f) * 4, 0x8);
     }
-    for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++) {
-            const int sx = G.flip ? 255 - x : x, sy = G.flip ? 255 - (y + 16) : y + 16;
-            G.fb[y * W + x] = G.screen[sy * 256 + sx];
+}
+
+// the picture's rows [y0, y1): the composition's 16.. (turned round when flipped)
+static void band_render(int y0, int y1, uint16_t *rows)
+{
+    V = G.v;
+    band = rows;
+    if (!V->flip) B0 = y0 + 16, B1 = y1 + 16;
+    else B0 = 240 - y1, B1 = 240 - y0;
+    compose();
+    if (V->flip) {                      // rows and columns reversed
+        const int n = (y1 - y0) * 256;
+        for (int i = 0; i < n / 2; i++) {
+            const uint16_t t = rows[i];
+            rows[i] = rows[n - 1 - i];
+            rows[n - 1 - i] = t;
         }
+    }
+}
+
+static const uint16_t *frame_row(int y) { return arc_lazy_row(&G.lazy, y); }
+
+static void update_video(void)
+{
+    view *v = G.v;
+    memcpy(v->tx_ram, G.tx_ram, sizeof v->tx_ram);
+    memcpy(v->fg_ram, G.fg_ram, sizeof v->fg_ram);
+    memcpy(v->bg_ram, G.bg_ram, sizeof v->bg_ram);
+    memcpy(v->sprite_buf, G.sprite_buf, sizeof v->sprite_buf);
+    memcpy(v->palette, G.palette, sizeof v->palette);
+    memcpy(v->scroll, G.scroll, sizeof v->scroll);
+    v->flip = G.flip;
+    arc_lazy_frame(&G.lazy);
 }
 
 bool arc_init(void)
 {
-    if (!(G_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    G.rom = (uint8_t *)malloc(0x40000);
-    G.screen = (uint16_t *)calloc(256 * 256, 2);
-    G.fb = (uint16_t *)calloc(W * H, 2);
-    uint8_t *gfx = (uint8_t *)calloc(1, 0x40000);
-    if (!G.rom || !G.screen || !G.fb || !gfx) return false;
-    memset(G.rom, 0xff, 0x40000);
-    if (!ARC_LOAD(kEven, gfx, 0x20000) || !ARC_LOAD(kOdd, gfx + 0x20000, 0x20000)) return false;
-    for (int i = 0; i < 0x20000; i++) {
-        G.rom[i * 2] = gfx[i];
-        G.rom[i * 2 + 1] = gfx[0x20000 + i];
+    if (!(G_ = (struct state *)calloc(1, sizeof(struct state))) || !(G.v = (view *)calloc(1, sizeof(view)))) return false;
+    // the program: the even and odd bytes from their ROMs, a pair at a time (0xff past them)
+    arc_blob b;
+    if (arc_blob_begin(&b, "program", 0x40000, ARC_ROM_KEY(kEven, ARC_ROM_KEY(kOdd, 0x40000)))) {
+        for (int i = 0; i < 2 && !b.err; i++)
+            if (!arc_blob_load_pair(&b, &kEven[i], &kOdd[i], (uint32_t)i * 0x20000)) b.err = true;
     }
-    if (!ARC_LOAD(kSound, G.sound_rom, 0x8000)) return false;
+    if (!(G.rom = arc_blob_done(&b, "program")) || !(G.sound_rom = ARC_ROM_BLOB("sound", kSound, 0x8000))) return false;
     mcs51_init(&G.mcu);
     G.mcu.clock = MCU_CLOCK;
     if (!ARC_LOAD(kMcu, G.mcu.rom, 0x1000)) return false;
-    memset(gfx, 0, 0x40000);
     arc_layout cl = { 8, 8, 1024, 2, 128, false, false, false, {4, 0}, kX8, kY8 };
-    if (!ARC_LOAD(kChars, gfx, 0x8000) || !(G.chars = arc_gfx_decode(&cl, gfx, 0x8000))) return false;
     arc_layout bl = { 8, 8, 2048, 4, 128, false, false, false, {0x8000 * 8 + 4, 0x8000 * 8, 4, 0}, kX8, kY8 };
-    if (!ARC_LOAD(kBg, gfx, 0x10000) || !(G.bg_tiles = arc_gfx_decode(&bl, gfx, 0x10000))) return false;
     arc_layout fl = { 16, 16, 2048, 4, 512, false, false, false, {0x20000 * 8 + 4, 0x20000 * 8, 4, 0}, kFgX, kFgY };
-    if (!ARC_LOAD(kFg, gfx, 0x40000) || !(G.fg_tiles = arc_gfx_decode(&fl, gfx, 0x40000))) return false;
     arc_layout sl = { 16, 16, 2048, 4, 256, false, false, false, {0x30000 * 8, 0x20000 * 8, 0x10000 * 8, 0}, kSprX, kSprY };
-    if (!ARC_LOAD(kSprites, gfx, 0x40000) || !(G.sprites = arc_gfx_decode(&sl, gfx, 0x40000))) return false;
-    free(gfx);
+    if (!(G.chars = ARC_GFX_ROMS("chars", kChars, 0x8000, &cl, 1)) || !(G.bg_tiles = ARC_GFX_ROMS("bg", kBg, 0x10000, &bl, 2)) ||
+        !(G.fg_tiles = ARC_GFX_ROMS("fg", kFg, 0x40000, &fl, 3)) || !(G.sprites = ARC_GFX_ROMS("sprites", kSprites, 0x40000, &sl, 4)) ||
+        !arc_lazy_init(&G.lazy, W, H, ARC_SMALL ? 16 : H, band_render))
+        return false;
+    arc_frame_row_hook = frame_row;
     G.sound.read = sound_read;
     G.sound.write = sound_write;
     G.sound.in = in_ff;
@@ -399,7 +434,7 @@ int arc_run_frame(const int16_t **audio)
     return G.naudio;
 }
 
-const uint16_t *arc_frame(void) { return G.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 void arc_input(const arc_in *in)
 {

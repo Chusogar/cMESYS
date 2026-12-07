@@ -12,6 +12,14 @@
 
 #define W 400
 #define H 320
+// ARC_SMALL (the CYD, whose panel shows every other column of a picture over
+// 360 wide): every other column kept
+#if ARC_SMALL
+#define XS 2
+#else
+#define XS 1
+#endif
+#define FW (W / XS)
 #define CPU_CLOCK 1512000
 #define SCANLINES 300
 #define FPS (12096000.0 / 4096.0 / 12.0 / 4.0)
@@ -20,7 +28,7 @@
 #define MAX_VECT 10000
 
 static const char *const kSets[] = { "asteroid", NULL };
-const arc_info arc_game = { "asteroid", "Asteroids", "Atari", 1979, W, H, FPS, RATE, kSets,
+const arc_info arc_game = { "asteroid", "Asteroids", "Atari", 1979, FW, H, FPS, RATE, kSets,
                             { "FUEGO", "HIPERESPACIO", "EMPUJE", NULL }, ARC_JOY_2WAY };
 
 static const arc_rom kProgram[] = {
@@ -52,8 +60,7 @@ static struct state {
     int64_t audio_acc;
     int16_t audio[1024];
     int naudio;
-    uint8_t lum[W * H];
-    uint16_t fb[W * H];
+    uint8_t *lum;                       // FW x H (its own block), made RGB565 a row at a time as shown
 } *A_;
 #define A (*A_)
 
@@ -189,9 +196,9 @@ static int map_y(int y) { return y > 1024 ? 400 : y < 0 ? 0 : (int)((1024 - y) /
 
 static inline void plot(int x, int y, int i)
 {
-    if (x >= 0 && x < W && y >= 0 && y < H && i > 0) {
+    if (x >= 0 && x < W && y >= 0 && y < H && i > 0 && !(x % XS)) {
         if (i > 255) i = 255;
-        uint8_t *p = &A.lum[y * W + x];
+        uint8_t *p = &A.lum[y * FW + x / XS];
         if (i > *p) *p = (uint8_t)i;
     }
 }
@@ -226,7 +233,7 @@ static void draw_line(int x0, int y0, int x1, int y1, int intensity)
 
 static void update_video(void)
 {
-    for (int i = 0; i < W * H; i++) A.lum[i] = (uint8_t)(A.lum[i] * 6 / 10);
+    for (int i = 0; i < FW * H; i++) A.lum[i] = (uint8_t)(A.lum[i] * 6 / 10);
     if (A.nshow > 0) {
         int xs = A.vect[0].x, ys = A.vect[0].y;
         for (int i = 0; i < A.nshow; i++) {
@@ -236,10 +243,16 @@ static void update_video(void)
             ys = ye;
         }
     }
-    for (int i = 0; i < W * H; i++) {
-        const unsigned v = A.lum[i];
-        A.fb[i] = (uint16_t)(((v >> 3) << 11) | ((v >> 2) << 5) | (v >> 3));
+}
+
+static const uint16_t *frame_row(int y)
+{
+    static uint16_t row[FW];
+    for (int x = 0; x < FW; x++) {
+        const unsigned v = A.lum[y * FW + x];
+        row[x] = (uint16_t)(((v >> 3) << 11) | ((v >> 2) << 5) | (v >> 3));
     }
+    return row;
 }
 
 // ---------------------------------------------------------------------------
@@ -336,7 +349,8 @@ static void wr(void *u, uint16_t a, uint8_t v)
 
 bool arc_init(void)
 {
-    if (!(A_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
+    if (!(A_ = (struct state *)calloc(1, sizeof(struct state))) || !(A.lum = (uint8_t *)calloc(FW, H))) return false;
+    arc_frame_row_hook = frame_row;
     if (!ARC_LOAD(kProgram, A.mem, sizeof A.mem) || !ARC_LOAD(kDvgProm, A.prom, sizeof A.prom)) return false;
     A.dsw = 0x84;
     A.cpu.read = rd;
@@ -370,8 +384,7 @@ void arc_reset(void)
     A.xpos = A.ypos = 0;
     A.nvect = A.nshow = 0;
     m65xx_reset(&A.cpu);
-    memset(A.lum, 0, sizeof A.lum);
-    memset(A.fb, 0, sizeof A.fb);
+    memset(A.lum, 0, (size_t)FW * H);
 }
 
 int arc_run_frame(const int16_t **audio)
@@ -389,7 +402,7 @@ int arc_run_frame(const int16_t **audio)
     return A.naudio;
 }
 
-const uint16_t *arc_frame(void) { return A.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 void arc_input(const arc_in *in)
 {

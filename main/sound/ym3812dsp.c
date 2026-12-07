@@ -72,8 +72,17 @@ static const int kLfoPm[8 * 8 * 2] = {
     2, 1, 0, -1, -2, -1, 0, 1, 4, 2, 0, -2, -4, -2, 0, 2, 2, 1, 0, -1, -2, -1, 0, 1, 5, 2, 0, -2, -5, -2, 0, 2,
     3, 1, 0, -1, -3, -1, 0, 1, 6, 3, 0, -3, -6, -3, 0, 3, 3, 1, 0, -1, -3, -1, 0, 1, 7, 3, 0, -3, -7, -3, 0, 3};
 
-static int32_t tl_tab[TL_TAB_LEN];
-static uint32_t sin_tab[SIN_LEN * 4];
+// (small: the CYD's DRAM. MAME's tl_tab is +-(n >> i) of tl_base's n: tl();
+// sin_tab's values are under TL_TAB_LEN + 1)
+static int16_t tl_base[TL_RES_LEN];
+static uint16_t sin_tab[SIN_LEN * 4];
+
+// MAME's tl_tab[p], p < TL_TAB_LEN: p = x * 2 + sign + i * 2 * TL_RES_LEN
+static inline int32_t tl(uint32_t p)
+{
+    const int32_t v = tl_base[(p >> 1) & (TL_RES_LEN - 1)] >> (p / (2 * TL_RES_LEN));
+    return (p & 1) ? -v : v;
+}
 static double ksl_tab[8 * 16];
 static uint32_t sl_tab[16];
 static bool tables_ready;
@@ -88,12 +97,7 @@ static void build_tables(void)
         n >>= 4;
         n = (n & 1) ? (n >> 1) + 1 : n >> 1;
         n <<= 1;
-        tl_tab[x * 2] = n;
-        tl_tab[x * 2 + 1] = -n;
-        for (int i = 1; i < 12; i++) {
-            tl_tab[x * 2 + i * 2 * TL_RES_LEN] = n >> i;
-            tl_tab[x * 2 + 1 + i * 2 * TL_RES_LEN] = -(n >> i);
-        }
+        tl_base[x] = (int16_t)n;
     }
     for (int i = 0; i < SIN_LEN; i++) {
         const double m = sin(((i * 2) + 1) * M_PI / SIN_LEN);
@@ -101,12 +105,12 @@ static void build_tables(void)
         o /= ENV_STEP / 4.0;
         int n = (int)(2.0 * o);
         n = (n & 1) ? (n >> 1) + 1 : n >> 1;
-        sin_tab[i] = (uint32_t)(m >= 0.0 ? n * 2 : n * 2 + 1);
+        sin_tab[i] = (uint16_t)(m >= 0.0 ? n * 2 : n * 2 + 1);
     }
     for (int i = 0; i < SIN_LEN; i++) {
-        sin_tab[SIN_LEN + i] = (i & (1 << 9)) ? (uint32_t)TL_TAB_LEN : sin_tab[i];
+        sin_tab[SIN_LEN + i] = (i & (1 << 9)) ? (uint16_t)TL_TAB_LEN : sin_tab[i];
         sin_tab[2 * SIN_LEN + i] = sin_tab[i & (SIN_MASK >> 1)];
-        sin_tab[3 * SIN_LEN + i] = (i & (1 << 8)) ? (uint32_t)TL_TAB_LEN : sin_tab[i & (SIN_MASK >> 2)];
+        sin_tab[3 * SIN_LEN + i] = (i & (1 << 8)) ? (uint16_t)TL_TAB_LEN : sin_tab[i & (SIN_MASK >> 2)];
     }
     for (int i = 0; i < 15; i++) sl_tab[i] = (uint32_t)(i * (2.0 / ENV_STEP));
     sl_tab[15] = (uint32_t)(31 * (2.0 / ENV_STEP));
@@ -120,14 +124,14 @@ static inline int32_t op_calc(uint32_t phase, uint32_t env, int32_t pm, uint32_t
 {
     const int32_t tmp = (int32_t)((phase & ~(uint32_t)((1u << 16) - 1)) + (uint32_t)(pm << 16));
     const uint32_t p = (env << 4) + sin_tab[wave + (uint32_t)(sshr(tmp, 16) & SIN_MASK)];
-    return p >= (uint32_t)TL_TAB_LEN ? 0 : tl_tab[p];
+    return p >= (uint32_t)TL_TAB_LEN ? 0 : tl(p);
 }
 
 static inline int32_t op_calc1(uint32_t phase, uint32_t env, int32_t pm, uint32_t wave)
 {
     const int32_t tmp = (int32_t)((phase & ~(uint32_t)((1u << 16) - 1)) + (uint32_t)pm);
     const uint32_t p = (env << 4) + sin_tab[wave + (uint32_t)(sshr(tmp, 16) & SIN_MASK)];
-    return p >= (uint32_t)TL_TAB_LEN ? 0 : tl_tab[p];
+    return p >= (uint32_t)TL_TAB_LEN ? 0 : tl(p);
 }
 
 static void status_set(ym3812d *y, int flag)

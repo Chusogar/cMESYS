@@ -44,12 +44,15 @@ static struct state {
     m6809d main;
     zd_z80 sound;
     sn76496 sn0, sn1;
-    uint8_t mem[0x10000], sound_mem[0x4400];
-    uint8_t *chars, *sprites;
+    const uint8_t *rom;                 // the image (4000-ffff the ROMs), a blob
+    uint8_t ram[0x1900], sound_mem[0x4400];   // 0000-00ff and 2800-3fff (RAM(a))
+    const uint8_t *chars, *sprites;     // decoded, blobs (the CYD: in the flash)
     uint16_t palette[256];
     uint8_t char_lut[0x800], sprite_lut[0x800];
-    uint16_t compose[256 * 256];
-    uint16_t *fb;
+    // what the frame is drawn from, as at line 240 (dsp-cpp draws it then):
+    // the picture is made from it a band of rows at a time as it is shown
+    struct { uint8_t ram[0x1800], palette_bank; bool flip; } shown;
+    arc_lazy lazy;
     uint8_t palette_bank, sound_latch, sound_irq_trigger, in0, in1, in2, dsw_a, dsw_b, dsw_c;
     bool irq_enable, flip;
     uint64_t sound_cycles;
@@ -58,6 +61,8 @@ static struct state {
     int naudio;
 } *K_;
 #define K (*K_)
+
+#define RAM(a) K.ram[(a) <= 0xff ? (a) : (a) - 0x2800 + 0x100]
 
 static uint8_t main_read(void *u, uint16_t a)
 {
@@ -71,7 +76,8 @@ static uint8_t main_read(void *u, uint16_t a)
     case 0x2501: return K.dsw_b;
     default: break;
     }
-    if (a <= 0x00ff || a >= 0x2800) return K.mem[a];
+    if (a <= 0x00ff || (a >= 0x2800 && a <= 0x3fff)) return RAM(a);
+    if (a >= 0x4000) return K.rom[a];
     return 0xff;
 }
 
@@ -79,7 +85,7 @@ static void main_write(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
     if (a <= 0x00ff || (a >= 0x2800 && a <= 0x3fff)) {
-        K.mem[a] = v;
+        RAM(a) = v;
         return;
     }
     switch (a) {
@@ -132,32 +138,34 @@ static void sound_cycles(void *u, int c)
 
 // the tilemap's colour (an index of the palette) at (x, y), and whether it is
 // in front of the sprites
+#define M(a) K.shown.ram[(a) - 0x2800]
 static inline uint8_t tile_entry(int x, int y, bool *front)
 {
     const int off = (x >> 3) * 32 + (31 - (y >> 3));
-    const uint8_t attr = K.mem[0x3800 + off];
-    const int color = ((attr & 0x0f) + 0x10 * K.palette_bank) << 4;
-    const int code = K.mem[0x3c00 + off] + ((attr & 0x20) << 3);
+    const uint8_t attr = M(0x3800 + off);
+    const int color = ((attr & 0x0f) + 0x10 * K.shown.palette_bank) << 4;
+    const int code = M(0x3c00 + off) + ((attr & 0x20) << 3);
     const int px = (attr & 0x80) ? (x & 7) : 7 - (x & 7), py = (attr & 0x40) ? (y & 7) : 7 - (y & 7);
     const uint8_t e = K.char_lut[K.chars[code * 64 + py * 8 + px] + color];
     *front = (attr & 0x10) && e != 0;
     return e;
 }
 
-static void update_video(void)
+// the composition's (256x256) rows [c0, c1), into band (256 wide)
+static void compose(int c0, int c1, uint16_t *band)
 {
     bool fr;
-    for (int y = 0; y < 256; y++)
-        for (int x = 0; x < 256; x++) K.compose[y * 256 + x] = K.palette[tile_entry(x, y, &fr)];
+    for (int y = c0; y < c1; y++)
+        for (int x = 0; x < 256; x++) band[(y - c0) * 256 + x] = K.palette[tile_entry(x, y, &fr)];
     for (int i = 0; i < 0x24; i++) {
-        const uint8_t *e = &K.mem[0x2800 + i * 4];
+        const uint8_t *e = &M(0x2800 + i * 4);
         const uint8_t attr = e[0], cb = e[2];
         const int code = ((attr & 0x40) << 1) + (cb & 0x3f) + ((cb & 0x80) >> 1) + ((cb & 0x40) << 2);
-        const int color = ((attr & 0x0f) + 0x10 * K.palette_bank) << 4;
+        const int color = ((attr & 0x0f) + 0x10 * K.shown.palette_bank) << 4;
         int px = (244 - e[1]) & 0xff, py;
         const bool fx = (attr & 0x20) == 0;
         bool fy;
-        if (!K.flip) {
+        if (!K.shown.flip) {
             py = (240 - e[3]) & 0xff;
             fy = (attr & 0x10) != 0;
         } else {
@@ -167,45 +175,70 @@ static void update_video(void)
         }
         const uint8_t *g = K.sprites + code * 256;
         for (int y = 0; y < 16; y++) {
-            const int row = ((py + y) & 0xff) * 256;
+            const int row = (py + y) & 0xff;
+            if (row < c0 || row >= c1) continue;
             for (int x = 0; x < 16; x++) {
                 const uint8_t pen = g[(fy ? 15 - y : y) * 16 + (fx ? 15 - x : x)];
-                if (pen) K.compose[row + ((px + x) & 0xff)] = K.palette[K.sprite_lut[pen + color]];
+                if (pen) band[(row - c0) * 256 + ((px + x) & 0xff)] = K.palette[K.sprite_lut[pen + color]];
             }
         }
     }
-    for (int y = 0; y < 256; y++)
+    for (int y = c0; y < c1; y++)
         for (int x = 0; x < 256; x++) {
             const uint8_t e = tile_entry(x, y, &fr);
-            if (fr) K.compose[y * 256 + x] = K.palette[e];
+            if (fr) band[(y - c0) * 256 + x] = K.palette[e];
         }
-    for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++) {
-            const int t = K.flip ? (H - 1 - y) * W + (W - 1 - x) : y * W + x;
-            K.fb[t] = K.compose[y * 256 + x + 16];
-        }
+}
+
+// the picture's rows [y0, y1): the composition's columns 16.. (turned round when flipped)
+static void band_render(int y0, int y1, uint16_t *rows)
+{
+    static uint16_t *band;
+    if (!band && !(band = (uint16_t *)malloc((size_t)K.lazy.rows * 256 * 2))) return;
+    const bool flip = K.shown.flip;
+    const int c0 = flip ? H - y1 : y0, c1 = flip ? H - y0 : y1;
+    compose(c0, c1, band);
+    for (int y = y0; y < y1; y++) {
+        const uint16_t *src = band + ((flip ? H - 1 - y : y) - c0) * 256 + 16;
+        uint16_t *d = rows + (y - y0) * W;
+        for (int x = 0; x < W; x++) d[x] = flip ? src[W - 1 - x] : src[x];
+    }
+}
+
+static const uint16_t *frame_row(int y) { return arc_lazy_row(&K.lazy, y); }
+
+static void update_video(void)
+{
+    memcpy(K.shown.ram, K.ram + 0x100, sizeof K.shown.ram);
+    K.shown.palette_bank = K.palette_bank, K.shown.flip = K.flip;
+    arc_lazy_frame(&K.lazy);
 }
 
 bool arc_init(void)
 {
     if (!(K_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    K.fb = (uint16_t *)calloc(W * H, 2);
-    K.sprites = (uint8_t *)calloc(512, 256);
-    uint8_t *gfx = (uint8_t *)calloc(1, 0x10000), prom[0x500];
-    if (!K.fb || !K.sprites || !gfx) return false;
-    if (!ARC_LOAD(kMain, K.mem, 0x10000) || !ARC_LOAD(kSound, K.sound_mem, 0x2000) || !ARC_LOAD(kProms, prom, sizeof prom))
+    static uint8_t prom[0x500];         // (not on the stack: the CYD's is 6 KB)
+    if (!(K.rom = ARC_ROM_BLOB("main", kMain, 0x10000)) || !ARC_LOAD(kSound, K.sound_mem, 0x2000) || !ARC_LOAD(kProms, prom, sizeof prom))
         return false;
+    memcpy(K.ram, K.rom, 0x100);                        // (the image's RAM parts)
+    memcpy(K.ram + 0x100, K.rom + 0x2800, 0x1800);
     static const int kCharP[4] = {0, 1, 2, 3};
     arc_layout cl = { 8, 8, 512, 4, 256, false, true, false, {kCharP[0], kCharP[1], kCharP[2], kCharP[3]}, kCharX, kCharY };
-    if (!ARC_LOAD(kChars, gfx, 0x4000) || !(K.chars = arc_gfx_decode(&cl, gfx, 0x4000))) return false;
+    if (!(K.chars = ARC_GFX_ROMS("chars", kChars, 0x4000, &cl, 1))) return false;
     // the sprite ROMs hold two banks of 256 elements with other plane offsets
-    if (!ARC_LOAD(kSprites, gfx, 0x10000)) return false;
-    for (int bank = 0; bank < 2; bank++) {
-        arc_layout sl = { 16, 16, 256, 4, 1024, false, true, false,
-                          {bank * 8, 4 + bank * 8, bank * 8 + 0x8000 * 8, bank * 8 + 0x8000 * 8 + 4}, kSprX, kSprY };
-        arc_gfx_decode_into(&sl, gfx, 0x10000, K.sprites, bank * 256);
-    }
-    free(gfx);
+    const uint8_t *raw = ARC_ROM_BLOB("sprites.raw", kSprites, 0x10000);
+    if (!raw) return false;
+    arc_blob b;
+    if (arc_blob_begin(&b, "sprites", 512 * 256, ARC_ROM_KEY(kSprites, 2)))
+        for (int bank = 0; bank < 2; bank++) {
+            arc_layout sl = { 16, 16, 256, 4, 1024, false, true, false,
+                              {bank * 8, 4 + bank * 8, bank * 8 + 0x8000 * 8, bank * 8 + 0x8000 * 8 + 4}, kSprX, kSprY };
+            arc_blob_gfx(&b, &sl, raw, 0x10000, bank * 256);
+        }
+    K.sprites = arc_blob_done(&b, "sprites");
+    arc_blob_free(raw);
+    if (!K.sprites || !arc_lazy_init(&K.lazy, W, H, ARC_SMALL ? 16 : H, band_render)) return false;
+    arc_frame_row_hook = frame_row;
     static const arc_resnet nets[3] = {{4, {2200, 1000, 470, 220}, 470, 0}, {4, {2200, 1000, 470, 220}, 470, 0},
                                        {4, {2200, 1000, 470, 220}, 470, 0}};
     double w[3][8];
@@ -266,7 +299,7 @@ int arc_run_frame(const int16_t **audio)
     return K.naudio;
 }
 
-const uint16_t *arc_frame(void) { return K.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 static uint8_t joy(unsigned b)
 {

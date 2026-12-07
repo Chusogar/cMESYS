@@ -1,0 +1,7 @@
+# Hot code in IRAM (out of the flash cache): the CPUs and the VDP
+[mapping:exelv_hot]
+archive: libmain.a
+entries:
+    tms7000 (noflash)
+    exelv_core (noflash)
+    tms3556 (noflash)

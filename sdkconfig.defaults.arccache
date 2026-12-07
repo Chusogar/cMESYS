@@ -1,2 +1,2 @@
-# The CYD arcades with a flash cache (ARC_FLASH in main/drivers/arcades/arcades.mk)
+# The CYD arcades on the common frontend (ARCADES in main/drivers/arcades/arcades.mk): the flash cache
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_arccache.csv"

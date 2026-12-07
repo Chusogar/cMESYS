@@ -161,8 +161,88 @@ static void stream_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
     arc_blob_write(stream_blob, stream_at + off, p, n);
 }
 
-bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
+static void blob_fill(arc_blob *b, uint32_t from, uint32_t to, uint8_t fill)
 {
+    uint8_t t[256];
+    memset(t, fill, sizeof t);
+    while (from < to && !b->err) {
+        const uint32_t k = to - from < sizeof t ? to - from : (uint32_t)sizeof t;
+        arc_blob_write(b, from, t, k);
+        from += k;
+    }
+}
+
+
+// arc_blob_load_pair: a part of the even ROM at a time (PAIR_CHUNK bytes, the
+// whole file streamed for each), then the odd one streamed beside it
+#define PAIR_CHUNK 0x4000u
+static struct { arc_blob *b; uint8_t *first; uint32_t at, from, n; uint8_t out[512]; } pair;
+static void pair_keep(void *u, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    (void)u;
+    for (uint32_t i = 0; i < n; i++)
+        if (off + i >= pair.from && off + i < pair.from + pair.n) pair.first[off + i - pair.from] = p[i];
+}
+static void pair_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    (void)u;
+    while (n) {                         // the odd bytes of this part, beside the even ones kept
+        if (off < pair.from) {
+            const uint32_t skip = pair.from - off < n ? pair.from - off : n;
+            off += skip, p += skip, n -= skip;
+            continue;
+        }
+        if (off >= pair.from + pair.n) return;
+        uint32_t m = n < sizeof pair.out / 2 ? n : (uint32_t)sizeof pair.out / 2;
+        if (off + m > pair.from + pair.n) m = pair.from + pair.n - off;
+        for (uint32_t i = 0; i < m; i++) {
+            pair.out[i * 2] = pair.first[off - pair.from + i];
+            pair.out[i * 2 + 1] = p[i];
+        }
+        arc_blob_write(pair.b, pair.at + off * 2, pair.out, m * 2);
+        off += m, p += m, n -= m;
+    }
+}
+
+// a ROM streamed to sink, by its name's '|' alternatives (then by CRC: romfs)
+static bool stream_rom(const arc_rom *r, void (*sink)(void *u, uint32_t off, const uint8_t *p, uint32_t n))
+{
+    for (const char *s = r->name; s;) {
+        const char *bar = strchr(s, '|');
+        char name[64];
+        const size_t len = bar ? (size_t)(bar - s) : strlen(s);
+        if (len >= sizeof name) return false;
+        memcpy(name, s, len);
+        name[len] = 0;
+        if (romfs_stream(arc_game.sets, name, r->crc, r->size, sink, NULL)) return true;
+        s = bar ? bar + 1 : NULL;
+    }
+    return false;
+}
+
+bool arc_blob_load_pair(arc_blob *b, const arc_rom *even, const arc_rom *odd, uint32_t at)
+{
+    if (b->cached) return true;
+    if (even->size != odd->size || at + even->size * 2 > b->size) return false;
+    const uint32_t chunk = even->size < PAIR_CHUNK ? even->size : PAIR_CHUNK;
+    uint8_t *first = (uint8_t *)malloc(chunk);
+    bool ok = first != NULL;
+    pair.b = b, pair.first = first, pair.at = at;
+    for (uint32_t from = 0; ok && from < even->size; from += chunk) {
+        pair.from = from;
+        pair.n = even->size - from < chunk ? even->size - from : chunk;
+        ok = stream_rom(even, pair_keep) && stream_rom(odd, pair_sink);
+        if (!ok && !romfs_error()[0]) romfs_missing(arc_game.sets, even->name);
+    }
+    free(first);
+    return ok;
+}
+
+bool arc_blob_load(arc_blob *b, const arc_rom *r, int n) { return arc_blob_load_fill(b, r, n, 0); }
+
+bool arc_blob_load_fill(arc_blob *b, const arc_rom *r, int n, uint8_t fill)
+{
+    uint32_t pos = 0;                   // (fill: up to here written)
     // in order of offset, as the flash is written forward
     int order[64];
     if (n > 64) return false;
@@ -176,6 +256,9 @@ bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
     for (int k = 0; k < n; k++) {
         const arc_rom *e = &r[order[k]];
         if (!e->name) continue;
+        if (k && r[order[k - 1]].name && r[order[k - 1]].offset == e->offset && r[order[k - 1]].size == e->size &&
+            r[order[k - 1]].crc == e->crc)
+            continue;                   // the same ROM twice (MAME lists some so): once
         if (e->offset + e->size > b->size) {
             romfs_missing(arc_game.sets, e->name);
             return false;
@@ -183,6 +266,8 @@ bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
         // streamed in, a few KB at a time: no buffer of the ROM's size (the
         // flash cache's writes go forward: so do these, a file in order)
         if (b->cached) continue;
+        if (fill && e->offset > pos) blob_fill(b, pos, e->offset, fill);
+        if (e->offset + e->size > pos) pos = e->offset + e->size;
         bool got = false;
         for (const char *s = e->name; s && !got;) {     // the '|' alternatives, then by CRC (romfs)
             const char *bar = strchr(s, '|');
@@ -198,6 +283,7 @@ bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
         }
         if (!got) return false;
     }
+    if (fill && !b->cached) blob_fill(b, pos, b->size, fill);
     return true;
 }
 
@@ -221,17 +307,54 @@ void arc_blob_gfx(arc_blob *b, const arc_layout *l, const uint8_t *rom, size_t r
     free(px);
 }
 
-const uint8_t *arc_rom_blob(const char *name, const arc_rom *roms, int n, uint32_t size)
+const uint8_t *arc_blob_done(arc_blob *b, const char *name)
 {
-    arc_blob b;
-    if (arc_blob_begin(&b, name, size, arc_rom_key(roms, n, size)) && !arc_blob_load(&b, roms, n)) b.err = true;
-    const uint8_t *p = arc_blob_end(&b);
+    const uint8_t *p = arc_blob_end(b);
     if (!p && !romfs_error()[0]) {      // (not a missing ROM: say which blob)
         char what[48];
         snprintf(what, sizeof what, "(%s: no room, or the flash)", name);
         romfs_missing(arc_game.sets, what);
     }
     return p;
+}
+
+const uint8_t *arc_gfx_blob(const char *name, const uint8_t *raw, size_t rom_len, const arc_layout *l, uint32_t key)
+{
+    if (!raw) return NULL;
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(l->total * l->width * l->height), key)) arc_blob_gfx(&b, l, raw, rom_len, 0);
+    return arc_blob_done(&b, name);
+}
+
+const uint8_t *arc_gfx_roms(const char *name, const arc_rom *roms, int n, uint32_t rom_len, const arc_layout *l, uint32_t seed)
+{
+    char rn[48];
+    snprintf(rn, sizeof rn, "%.40s.raw", name);
+    const uint8_t *raw = arc_rom_blob(rn, roms, n, rom_len);
+    const uint8_t *p = arc_gfx_blob(name, raw, rom_len, l, arc_rom_key(roms, n, seed ^ 0x47465831u));
+    if (raw) arc_blob_free(raw);
+    return p;
+}
+
+const uint8_t *arc_rom_blob_fill(const char *name, const arc_rom *roms, int n, uint32_t size, uint8_t fill)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, name, size, arc_rom_key(roms, n, size ^ ((uint32_t)fill << 24))) &&
+        !arc_blob_load_fill(&b, roms, n, fill))
+        b.err = true;
+    return arc_blob_done(&b, name);
+}
+
+const uint8_t *arc_rom_blob(const char *name, const arc_rom *roms, int n, uint32_t size)
+{
+    return arc_rom_blob_fill(name, roms, n, size, 0);
+}
+
+bool arc_lazy_init(arc_lazy *l, int w, int h, int rows, void (*render)(int y0, int y1, uint16_t *rows))
+{
+    l->w = w, l->h = h, l->rows = rows, l->render = render, l->band = -1;
+    l->buf = (uint16_t *)calloc((size_t)w * (size_t)rows, 2);
+    return l->buf != NULL;
 }
 
 bool arc_fb_init(arc_fb *f, int w, int h)

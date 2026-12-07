@@ -206,12 +206,15 @@ typedef struct {
 // the machine on the heap (calloc in arc_init: the ESP32's DRAM is short)
 static struct state {
     zd_z80 main, sub, sub2;
-    uint8_t mem[0x10000], sub_rom[0x4000], sub2_rom[0x4000], wave[0x100];
-    uint8_t *chars, *sprites, *tiles;   // (Galaga and Dig Dug: turned a quarter clockwise)
+    // the main ROM (Xevious patches it) and the RAM (7800-cfff: all of the
+    // boards'); the sub CPUs' ROMs and the graphics blobs (the CYD: in the flash)
+    uint8_t rom[0x4000], ram[0xd000 - 0x7800], wave[0x100];
+    const uint8_t *sub_rom, *sub2_rom;
+    const uint8_t *chars, *sprites, *tiles;   // (Galaga and Dig Dug: turned a quarter clockwise)
     uint16_t palette[256];
     uint8_t char_lut[0x100], tile_lut[0x200], sprite_lut[0x200];
     uint8_t star_control[6];
-    uint16_t *fb;
+    arc_fb fb;                          // (in bands when the heap is in pieces)
     bool main_irq, sub_irq, sub2_nmi, sub_held, sub2_held, flip;
     // 06xx (and Bosconian's second one, whose NMI goes nowhere)
     uint8_t ctrl, ctrl2;
@@ -243,6 +246,8 @@ static struct state {
     int naudio;
 } *G_;
 #define G (*G_)
+
+#define MEM(a) G.ram[(a) - 0x7800]
 
 static void ns51_reset(bool kludge)
 {
@@ -555,7 +560,7 @@ static uint8_t xevious_bb(uint16_t a)
 static uint8_t main_read(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0x3fff) return G.mem[a];
+    if (a <= 0x3fff) return G.rom[a];
     if (a >= 0x6800 && a <= 0x6807) {
         const int b = a & 7;
 #if XEVIOUS
@@ -568,17 +573,17 @@ static uint8_t main_read(void *u, uint16_t a)
     if (a == 0x7100) return G.ctrl;
 #if DIGDUG
     if ((a >= 0x8000 && a <= 0x8bff) || (a >= 0x9000 && a <= 0x93ff) || (a >= 0x9800 && a <= 0x9bff) || (a >= 0xb800 && a <= 0xb83f))
-        return G.mem[a];
+        return MEM(a);
 #elif XEVIOUS
     if ((a >= 0x7800 && a <= 0x87ff) || (a >= 0x9000 && a <= 0x97ff) || (a >= 0xa000 && a <= 0xa7ff) || (a >= 0xb000 && a <= 0xcfff))
-        return G.mem[a];
+        return MEM(a);
     if (a >= 0xf000) return xevious_bb(a);
 #elif BOSCO
-    if (a >= 0x7800 && a <= 0x8fff) return G.mem[a];
+    if (a >= 0x7800 && a <= 0x8fff) return MEM(a);
     if (a >= 0x9000 && a <= 0x90ff) return data2_read();
     if (a == 0x9100) return G.ctrl2;
 #else
-    if ((a >= 0x8000 && a <= 0x8bff) || (a >= 0x9000 && a <= 0x93ff) || (a >= 0x9800 && a <= 0x9bff)) return G.mem[a];
+    if ((a >= 0x8000 && a <= 0x8bff) || (a >= 0x9000 && a <= 0x93ff) || (a >= 0x9800 && a <= 0x9bff)) return MEM(a);
 #endif
     return 0xff;
 }
@@ -596,7 +601,7 @@ static void main_write(void *u, uint16_t a, uint8_t v)
     if (a == 0x7100) { ctrl_write(v); return; }
 #if DIGDUG
     if ((a >= 0x8000 && a <= 0x8bff) || (a >= 0x9000 && a <= 0x93ff) || (a >= 0x9800 && a <= 0x9bff) || (a >= 0xb800 && a <= 0xb840))
-        G.mem[a] = v;
+        MEM(a) = v;
     else if (a >= 0xa000 && a <= 0xa007) {
         const int b = a & 7;
         switch (b) {
@@ -610,7 +615,7 @@ static void main_write(void *u, uint16_t a, uint8_t v)
     }
 #elif XEVIOUS
     if ((a >= 0x7800 && a <= 0x87ff) || (a >= 0x9000 && a <= 0x97ff) || (a >= 0xa000 && a <= 0xa7ff) || (a >= 0xb000 && a <= 0xcfff))
-        G.mem[a] = v;
+        MEM(a) = v;
     else if (a >= 0xd000 && a <= 0xd07f) {
         const int s = v + ((a & 1) << 8);
         switch ((a & 0xf0) >> 4) {
@@ -623,14 +628,14 @@ static void main_write(void *u, uint16_t a, uint8_t v)
         }
     } else if (a >= 0xf000) G.bs[a & 1] = v;
 #elif BOSCO
-    if (a >= 0x7800 && a <= 0x8fff) G.mem[a] = v;
+    if (a >= 0x7800 && a <= 0x8fff) MEM(a) = v;
     else if (a >= 0x9000 && a <= 0x90ff) data2_write(v);
     else if (a == 0x9100) ctrl2_write(v);
     else if (a >= 0xa000 && a <= 0xa005) G.star_control[a & 7] = v;
     else if (a == 0xa006 || a == 0xffc0) G.scrollx_bg = v;
     else if (a == 0xffc1) G.scrolly_bg = v;
 #else
-    if ((a >= 0x8000 && a <= 0x8bff) || (a >= 0x9000 && a <= 0x93ff) || (a >= 0x9800 && a <= 0x9bff)) G.mem[a] = v;
+    if ((a >= 0x8000 && a <= 0x8bff) || (a >= 0x9000 && a <= 0x93ff) || (a >= 0x9800 && a <= 0x9bff)) MEM(a) = v;
     else if (a >= 0xa000 && a <= 0xa005) G.star_control[a & 7] = v;
     else if (a == 0xa007) G.flip = v & 1;
 #endif
@@ -662,29 +667,30 @@ static void main_cycles(void *u, int c)
 
 static inline void plot(int x, int y, uint16_t c)
 {
-    if ((unsigned)x < W && (unsigned)y < H) G.fb[y * W + x] = c;
+    if ((unsigned)x < W && (unsigned)y < H) arc_fb_row(&G.fb, y)[x] = c;
 }
 
 #if GALAGA
 static void render(void)
 {
     const uint16_t black = arc_rgb565(0);
-    for (int i = 0; i < W * H; i++) G.fb[i] = black;
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) arc_fb_row(&G.fb, y)[x] = black;
     if (G.star_control[5] & 1) {
         const int set_a = G.star_control[3] & 1, set_b = (G.star_control[4] & 1) | 2;
         for (int i = 0; i < 252; i++) {
             const star_seed *s = &kStars[i];
             if (s->set != set_a && s->set != set_b) continue;
             const int y = s->y % 256 + 16, x = (112 + s->x) % 256;
-            if (x < W && y < H) G.fb[y * W + x] = G.palette[32 + s->col];
+            if (x < W && y < H) arc_fb_row(&G.fb, y)[x] = G.palette[32 + s->col];
         }
     }
     for (int f = 0; f < 0x40; f++) {
-        const uint8_t code = G.mem[0x8b80 + f * 2] & 0x7f;
-        const int color = (G.mem[0x8b81 + f * 2] & 0x3f) << 2;
-        const int y = G.mem[0x9381 + f * 2] - 40 + 0x100 * (G.mem[0x9b81 + f * 2] & 3);
-        const int x = G.mem[0x9380 + f * 2] - 16 - 1;
-        const uint8_t attr = G.mem[0x9b80 + f * 2];
+        const uint8_t code = MEM(0x8b80 + f * 2) & 0x7f;
+        const int color = (MEM(0x8b81 + f * 2) & 0x3f) << 2;
+        const int y = MEM(0x9381 + f * 2) - 40 + 0x100 * (MEM(0x9b81 + f * 2) & 3);
+        const int x = MEM(0x9380 + f * 2) - 16 - 1;
+        const uint8_t attr = MEM(0x9b80 + f * 2);
         const bool fx = attr & 2, fy = attr & 1;
         const uint8_t *px = G.sprites + code * 256;
         for (int sy = 0; sy < 16; sy++) {
@@ -694,7 +700,7 @@ static void render(void)
             for (int sx = 0; sx < 16; sx++) {
                 const uint8_t p = row[fx ? 15 - sx : sx];
                 const int qx = x + sx;
-                if (p && qx >= 0 && qx < W) G.fb[py * W + qx] = G.palette[G.tile_lut[(color + p) & 0xff] & 0x5f];
+                if (p && qx >= 0 && qx < W) arc_fb_row(&G.fb, py)[qx] = G.palette[G.tile_lut[(color + p) & 0xff] & 0x5f];
             }
         }
     }
@@ -703,12 +709,12 @@ static void render(void)
             const int sx = 29 - x, sy = y - 2;
             const int pos = (sy & 0x20) ? sx + ((sy & 0x1f) << 5) : sy + (sx << 5);
             if (pos < 0 || pos >= 0x400) continue;
-            const int color = (G.mem[0x8400 + pos] & 0x3f) << 2;
-            const uint8_t *px = G.chars + G.mem[0x8000 + pos] * 64;
+            const int color = (MEM(0x8400 + pos) & 0x3f) << 2;
+            const uint8_t *px = G.chars + MEM(0x8000 + pos) * 64;
             for (int py = 0; py < 8; py++)
                 for (int qx = 0; qx < 8; qx++) {
                     const uint8_t p = px[py * 8 + qx];
-                    if (p) G.fb[(y * 8 + py) * W + x * 8 + qx] = G.palette[G.char_lut[(color + p) & 0xff] & 0x5f];
+                    if (p) arc_fb_row(&G.fb, (y * 8 + py))[x * 8 + qx] = G.palette[G.char_lut[(color + p) & 0xff] & 0x5f];
                 }
         }
 }
@@ -717,7 +723,7 @@ static void render(void)
 #elif DIGDUG
 static void render(void)
 {
-    for (int i = 0; i < W * H; i++) G.fb[i] = 0;
+    for (int y = 0; y < H; y++) memset(arc_fb_row(&G.fb, y), 0, W * 2);
     if (!G.bg_disable)                  // the playfield from the map ROM
         for (int x = 0; x <= 27; x++)
             for (int y = 0; y <= 35; y++) {
@@ -737,7 +743,7 @@ static void render(void)
             const int sx = 29 - x, sy = y - 2;
             const int pos = (sy & 0x20) ? sx + ((sy & 0x1f) << 5) : sy + (sx << 5);
             if (pos < 0 || pos >= 0x400) continue;
-            const uint8_t code = G.mem[0x8000 + pos];
+            const uint8_t code = MEM(0x8000 + pos);
             const int color = (((code >> 4) & 0x0e) | ((code >> 3) & 2)) << 1;
             const uint8_t *px = G.chars + (code & 0x7f) * 64;
             for (int py = 0; py < 8; py++)
@@ -749,12 +755,12 @@ static void render(void)
                 }
         }
     for (int f = 0; f < 0x40; f++) {    // the sprites, 16x16 or 32x32
-        const uint8_t code = G.mem[0x8b80 + f * 2];
-        const int color = (G.mem[0x8b81 + f * 2] & 0x3f) << 2;
-        int y = G.mem[0x9381 + f * 2] - 40 + 1;
+        const uint8_t code = MEM(0x8b80 + f * 2);
+        const int color = (MEM(0x8b81 + f * 2) & 0x3f) << 2;
+        int y = MEM(0x9381 + f * 2) - 40 + 1;
         if (y <= 0) y += 256;
-        const int x = G.mem[0x9380 + f * 2] - 16 - 1;
-        const uint8_t attr = G.mem[0x9b80 + f * 2];
+        const int x = MEM(0x9380 + f * 2) - 16 - 1;
+        const uint8_t attr = MEM(0x9b80 + f * 2);
         const bool fx = attr & 2, fy = attr & 1;
         int codes[4], xs[4], ys[4], n = 1;
         if (!(code & 0x80)) {
@@ -787,7 +793,7 @@ static int bg_px(int lx, int ly)
 {
     if (lx >= 256) return -1;
     const int f = (31 - (lx >> 3)) * 64 + (ly >> 3);
-    const uint8_t lo = G.mem[0xc800 + f], attr = G.mem[0xb800 + f];
+    const uint8_t lo = MEM(0xc800 + f), attr = MEM(0xb800 + f);
     const int code = lo + ((attr & 1) << 8);
     const int color = (((attr & 0x3c) >> 2) | ((lo & 0x80) >> 3) | ((attr & 3) << 5)) << 2;
     const int py = (attr & 0x80) ? 7 - (ly & 7) : ly & 7, qx = (attr & 0x40) ? 7 - (lx & 7) : lx & 7;
@@ -799,7 +805,7 @@ static int fg_px(int lx, int ly)
 {
     if (lx >= 256) return -1;
     const int f = (31 - (lx >> 3)) * 64 + (ly >> 3);
-    const uint8_t attr = G.mem[0xb000 + f], code = G.mem[0xc000 + f];
+    const uint8_t attr = MEM(0xb000 + f), code = MEM(0xc000 + f);
     const int color = (((attr & 0x03) << 4) | ((attr & 0x3c) >> 2)) << 1;
     const int py = (attr & 0x80) ? 7 - (ly & 7) : ly & 7, qx = (attr & 0x40) ? 7 - (lx & 7) : lx & 7;
     const uint8_t pen = G.chars[(code % 0x200) * 64 + py * 8 + qx];
@@ -826,17 +832,17 @@ static void render(void)
     for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++) {
             const int c = bg_px((x + bsx) & 511, (y + bsy) & 511);
-            G.fb[y * W + x] = c < 0 ? 0 : (uint16_t)c;
+            arc_fb_row(&G.fb, y)[x] = c < 0 ? 0 : (uint16_t)c;
         }
     for (int f = 0; f < 0x40; f++) {
-        if (G.mem[0xa781 + f * 2] & 0x40) continue;
-        int code = G.mem[0xa780 + f * 2];
-        const uint8_t a2 = G.mem[0x9780 + f * 2];
+        if (MEM(0xa781 + f * 2) & 0x40) continue;
+        int code = MEM(0xa780 + f * 2);
+        const uint8_t a2 = MEM(0x9780 + f * 2);
         if (a2 & 0x80) code = (code & 0x3f) + 0x100;
-        const int color = (G.mem[0xa781 + f * 2] & 0x7f) << 3;
+        const int color = (MEM(0xa781 + f * 2) & 0x7f) << 3;
         const bool fy = (a2 & 4) != 0, fx = (a2 & 8) != 0;
-        const int y = G.mem[0x8781 + f * 2] - 39 + 0x100 * (G.mem[0x9781 + f * 2] & 1);
-        const int x = G.mem[0x8780 + f * 2] - 19;
+        const int y = MEM(0x8781 + f * 2) - 39 + 0x100 * (MEM(0x9781 + f * 2) & 1);
+        const int x = MEM(0x8780 + f * 2) - 19;
         switch (a2 & 3) {
         case 0: blit_xsprite(code, x, y, color, fx, fy); break;
         case 1: {
@@ -865,7 +871,7 @@ static void render(void)
     for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++) {
             const int c = fg_px((x + fsx) & 511, (y + fsy) & 511);
-            if (c >= 0) G.fb[y * W + x] = (uint16_t)c;
+            if (c >= 0) arc_fb_row(&G.fb, y)[x] = (uint16_t)c;
         }
 }
 #elif BOSCO
@@ -875,7 +881,7 @@ static inline void lplot(int x, int y, uint16_t c) { plot(x, y - 16, c); }
 static int pf_px(int lx, int ly)
 {
     const int f = (ly >> 3) * 32 + (lx >> 3);
-    const uint8_t code = G.mem[0x8400 + f], attr = G.mem[0x8c00 + f];
+    const uint8_t code = MEM(0x8400 + f), attr = MEM(0x8c00 + f);
     const int color = (attr & 0x3f) << 2;
     const bool fx = (attr & 0x40) == 0, fy = (attr & 0x80) != 0;
     const uint8_t pen = G.chars[code * 64 + (fy ? 7 - (ly & 7) : ly & 7) * 8 + (fx ? 7 - (lx & 7) : lx & 7)];
@@ -885,7 +891,7 @@ static int pf_px(int lx, int ly)
 
 static void render(void)
 {
-    for (int i = 0; i < W * H; i++) G.fb[i] = 0;
+    for (int y = 0; y < H; y++) memset(arc_fb_row(&G.fb, y), 0, W * 2);
     const int sx = G.scrollx_bg & 0xff, sy = G.scrolly_bg & 0xff;
     if (G.star_control[5] & 1) {
         const int set_a = G.star_control[0] & 1, set_b = (G.star_control[1] & 1) | 2;
@@ -901,10 +907,10 @@ static void render(void)
             if (c >= 0) lplot(dx, dy, (uint16_t)c);
         }
     for (int f = 0; f < 6; f++) {
-        const int x = G.mem[0x83d5 + f * 2] - 1, y = 240 - G.mem[0x8bd4 + f * 2];
-        const uint8_t a = G.mem[0x83d4 + f * 2];
+        const int x = MEM(0x83d5 + f * 2) - 1, y = 240 - MEM(0x8bd4 + f * 2);
+        const uint8_t a = MEM(0x83d4 + f * 2);
         const bool fx = a & 1, fy = a & 2;
-        const int color = (G.mem[0x8bd5 + f * 2] & 0x3f) << 2;
+        const int color = (MEM(0x8bd5 + f * 2) & 0x3f) << 2;
         const uint8_t *px = G.sprites + ((a & 0xfc) >> 2) * 256;
         for (int r = 0; r < 16; r++)
             for (int c = 0; c < 16; c++) {
@@ -918,7 +924,7 @@ static void render(void)
     for (int y = 16; y < 240; y++)
         for (int x = 0; x < 64; x++) {
             const int pos = (x >> 3) + ((y >> 3) << 5);
-            const uint8_t attr = G.mem[0x8800 + pos], code = G.mem[0x8000 + pos];
+            const uint8_t attr = MEM(0x8800 + pos), code = MEM(0x8000 + pos);
             const int color = (attr & 0x3f) << 2;
             const bool fx = (attr & 0x40) == 0, fy = (attr & 0x80) != 0;
             const uint8_t pen = G.chars[code * 64 + (fy ? 7 - (y & 7) : y & 7) * 8 + (fx ? 7 - (x & 7) : x & 7)];
@@ -928,20 +934,41 @@ static void render(void)
 }
 #endif
 
-// decoded, then turned a quarter clockwise (galaga_hw.pas's rot90)
-static uint8_t *rotated(const arc_layout *l, const uint8_t *rom, size_t len)
+// A graphics set as a blob (the CYD: in the flash), an element at a time:
+// decoded, and turned a quarter clockwise when `rot` (galaga_hw.pas's rot90).
+// Its ROMs (rom_size bytes, `fix` applied) read only when it is not there yet.
+static const uint8_t *gfx_blob(const char *name, const arc_rom *r, int n, uint32_t rom_size, uint32_t load_size,
+                               const arc_layout *l, bool rot, void (*fix)(uint8_t *))
 {
-    uint8_t *g = arc_gfx_decode(l, rom, len);
-    if (!g) return NULL;
-    const int n = l->total, s = l->width;
-    uint8_t *out = (uint8_t *)malloc((size_t)n * s * s);
-    if (out)
-        for (int k = 0; k < n; k++)
-            for (int r = 0; r < s; r++)
-                for (int c = 0; c < s; c++) out[(k * s + r) * s + c] = g[(k * s + (s - 1 - c)) * s + r];
-    free(g);
-    return out;
+    const int s = l->width, sz = l->width * l->height;
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(l->total * sz), arc_rom_key(r, n, rom_size ^ (rot ? 0x80000000u : 0)))) {
+        uint8_t *rom = (uint8_t *)calloc(1, rom_size), *px = (uint8_t *)malloc((size_t)sz * 2);
+        if (!rom || !px || !arc_load(r, n, rom, load_size)) b.err = true;
+        else {
+            if (fix) fix(rom);
+            arc_layout one = *l;
+            one.total = 1;
+            for (int k = 0; k < l->total; k++) {
+                for (int p = 0; p < l->planes; p++) one.plane_offsets[p] = l->plane_offsets[p] + k * l->char_increment;
+                arc_gfx_decode_into(&one, rom, rom_size, px, 0);
+                const uint8_t *out = px;
+                if (rot) {
+                    uint8_t *t = px + sz;
+                    for (int y = 0; y < s; y++)
+                        for (int x = 0; x < s; x++) t[y * s + x] = px[(s - 1 - x) * s + y];
+                    out = t;
+                }
+                arc_blob_write(&b, (uint32_t)(k * sz), out, (uint32_t)sz);
+            }
+        }
+        free(rom);
+        free(px);
+    }
+    return arc_blob_done(&b, name);
 }
+#define GFX_BLOB(name, list, rom_size, load_size, l, rot, fix) \
+    gfx_blob(name, list, (int)(sizeof list / sizeof list[0]), rom_size, load_size, l, rot, fix)
 
 static uint8_t rw3(uint8_t b) { return (uint8_t)(0x21 * (b & 1) + 0x47 * ((b >> 1) & 1) + 0x97 * ((b >> 2) & 1)); }
 
@@ -963,29 +990,36 @@ static bool optional_rom(const char *name, uint32_t crc, uint8_t *dst, uint32_t 
     return romfs_get_into(arc_game.sets, name, crc, dst, size);
 }
 
+#if XEVIOUS
+static void xev_sprites(uint8_t *srom)
+{
+    for (int f = 0x5000; f <= 0x6fff; f++) srom[f + 0x2000] = (uint8_t)(srom[f] >> 4);
+}
+#endif
+
 static bool load_gfx(void)
 {
+    static uint8_t prom[0xb00];         // (not on the stack: the CYD's is 6 KB)
 #if GALAGA
-    uint8_t crom[0x1000], srom[0x2000], prom[0x220];
-    if (!ARC_LOAD(kChars, crom, sizeof crom) || !ARC_LOAD(kSprites, srom, sizeof srom) || !ARC_LOAD(kProms, prom, sizeof prom)) return false;
+    if (!ARC_LOAD(kProms, prom, 0x220)) return false;
     arc_layout cl = { 8, 8, 0x100, 2, 128, false, false, false, {4, 0}, kCharX, kCharY };
     arc_layout sl = { 16, 16, 0x80, 2, 512, false, false, false, {4, 0}, kSprX, kSprY };
-    if (!(G.chars = rotated(&cl, crom, sizeof crom)) || !(G.sprites = rotated(&sl, srom, sizeof srom))) return false;
+    if (!(G.chars = GFX_BLOB("chars", kChars, 0x1000, 0x1000, &cl, true, NULL)) ||
+        !(G.sprites = GFX_BLOB("sprites", kSprites, 0x2000, 0x2000, &sl, true, NULL)))
+        return false;
     base_palette(prom, true);
     for (int i = 0; i < 0x100; i++) {
         G.char_lut[i] = (uint8_t)(prom[0x20 + i] + 0x10);
         G.tile_lut[i] = prom[0x120 + i];
     }
 #elif DIGDUG
-    uint8_t crom[0x800], srom[0x4000], brom[0x1000], prom[0x220];
-    if (!ARC_LOAD(kChars, crom, sizeof crom) || !ARC_LOAD(kSprites, srom, sizeof srom) || !ARC_LOAD(kBgChars, brom, sizeof brom) ||
-        !ARC_LOAD(kBgMap, G.bg_map, sizeof G.bg_map) || !ARC_LOAD(kProms, prom, sizeof prom))
-        return false;
+    if (!ARC_LOAD(kBgMap, G.bg_map, sizeof G.bg_map) || !ARC_LOAD(kProms, prom, 0x220)) return false;
     arc_layout cl = { 8, 8, 0x100, 1, 64, false, false, false, {0}, kX8r, kCharY };
     arc_layout sl = { 16, 16, 0x100, 2, 512, false, false, false, {4, 0}, kSprX, kSprY };
     arc_layout bl = { 8, 8, 0x100, 2, 128, false, false, false, {4, 0}, kCharX, kCharY };
-    if (!(G.chars = rotated(&cl, crom, sizeof crom)) || !(G.sprites = rotated(&sl, srom, sizeof srom)) ||
-        !(G.tiles = rotated(&bl, brom, sizeof brom)))
+    if (!(G.chars = GFX_BLOB("chars", kChars, 0x800, 0x800, &cl, true, NULL)) ||
+        !(G.sprites = GFX_BLOB("sprites", kSprites, 0x4000, 0x4000, &sl, true, NULL)) ||
+        !(G.tiles = GFX_BLOB("tiles", kBgChars, 0x1000, 0x1000, &bl, true, NULL)))
         return false;
     base_palette(prom, false);
     for (int i = 0; i < 16; i++) {
@@ -997,19 +1031,15 @@ static bool load_gfx(void)
         G.dd_bg_lut[i] = prom[0x120 + i];
     }
 #elif XEVIOUS
-    uint8_t *srom = (uint8_t *)calloc(1, 0xa000), crom[0x1000], brom[0x2000], prom[0xb00];
-    if (!srom || !ARC_LOAD(kChars, crom, sizeof crom) || !ARC_LOAD(kSprites, srom, 0x7000) || !ARC_LOAD(kBgChars, brom, sizeof brom) ||
-        !ARC_LOAD(kBgMap, G.xtiles, sizeof G.xtiles) || !ARC_LOAD(kProms, prom, sizeof prom))
-        return false;
-    for (int f = 0x5000; f <= 0x6fff; f++) srom[f + 0x2000] = (uint8_t)(srom[f] >> 4);
+    if (!ARC_LOAD(kBgMap, G.xtiles, sizeof G.xtiles) || !ARC_LOAD(kProms, prom, 0xb00)) return false;
     static const int kXSprX[16] = {0, 1, 2, 3, 64, 65, 66, 67, 128, 129, 130, 131, 192, 193, 194, 195};
     arc_layout cl = { 8, 8, 0x200, 1, 64, false, true, false, {0}, kX8, kCharY };
     arc_layout sl = { 16, 16, 0x140, 3, 512, false, true, false, {0x140 * 512 + 4, 0, 4}, kXSprX, kSprY };
     arc_layout bl = { 8, 8, 0x200, 2, 64, false, true, false, {0, 0x1000 * 8}, kX8, kCharY };
-    if (!(G.chars = arc_gfx_decode(&cl, crom, sizeof crom)) || !(G.sprites = arc_gfx_decode(&sl, srom, 0xa000)) ||
-        !(G.tiles = arc_gfx_decode(&bl, brom, sizeof brom)))
+    if (!(G.chars = GFX_BLOB("chars", kChars, 0x1000, 0x1000, &cl, false, NULL)) ||
+        !(G.sprites = GFX_BLOB("sprites", kSprites, 0xa000, 0x7000, &sl, false, xev_sprites)) ||
+        !(G.tiles = GFX_BLOB("tiles", kBgChars, 0x2000, 0x2000, &bl, false, NULL)))
         return false;
-    free(srom);
     for (int i = 0; i < 0x100; i++) {
 #define W4(v) (uint32_t)(0x0e * ((v) & 1) + 0x1f * (((v) >> 1) & 1) + 0x43 * (((v) >> 2) & 1) + 0x8f * (((v) >> 3) & 1))
         G.palette[i] = arc_rgb565(W4(prom[i]) << 16 | W4(prom[0x100 + i]) << 8 | W4(prom[0x200 + i]));
@@ -1022,11 +1052,12 @@ static bool load_gfx(void)
         G.sprite_lut[f] = (c & 0x80) ? (c & 0x7f) : 0x80;
     }
 #elif BOSCO
-    uint8_t crom[0x1000], srom[0x1000], prom[0x340];
-    if (!ARC_LOAD(kChars, crom, sizeof crom) || !ARC_LOAD(kSprites, srom, sizeof srom) || !ARC_LOAD(kProms, prom, sizeof prom)) return false;
+    if (!ARC_LOAD(kProms, prom, 0x340)) return false;
     arc_layout cl = { 8, 8, 0x100, 2, 128, false, false, false, {0, 4}, kCharX, kCharY };
     arc_layout sl = { 16, 16, 0x40, 2, 512, false, false, false, {0, 4}, kBoscoSprX, kSprY };
-    if (!(G.chars = arc_gfx_decode(&cl, crom, sizeof crom)) || !(G.sprites = arc_gfx_decode(&sl, srom, sizeof srom))) return false;
+    if (!(G.chars = GFX_BLOB("chars", kChars, 0x1000, 0x1000, &cl, false, NULL)) ||
+        !(G.sprites = GFX_BLOB("sprites", kSprites, 0x1000, 0x1000, &sl, false, NULL)))
+        return false;
     base_palette(prom, true);
     for (int i = 0; i < 0x100; i++) {
         G.char_lut[i] = (uint8_t)(prom[0x20 + i] + 0x10);
@@ -1036,23 +1067,27 @@ static bool load_gfx(void)
     return true;
 }
 
+static const uint16_t *frame_row(int y) { return arc_fb_row(&G.fb, y); }
+
 bool arc_init(void)
 {
     if (!(G_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    G.fb = (uint16_t *)calloc(W * H, 2);
-    if (!G.fb || !ARC_LOAD(kMain, G.mem, 0x4000) || !ARC_LOAD(kSub, G.sub_rom, sizeof G.sub_rom) ||
-        !ARC_LOAD(kSub2, G.sub2_rom, sizeof G.sub2_rom) || !ARC_LOAD(kWave, G.wave, 0x100) || !load_gfx())
+    if (!ARC_LOAD(kMain, G.rom, 0x4000) || !(G.sub_rom = ARC_ROM_BLOB("sub", kSub, 0x4000)) ||
+        !(G.sub2_rom = ARC_ROM_BLOB("sub2", kSub2, 0x4000)) || !ARC_LOAD(kWave, G.wave, 0x100) || !load_gfx())
         return false;
+    // the picture last (the graphics' buffers gone by then: the CYD's heap)
+    if (!arc_fb_init(&G.fb, W, H)) return false;
+    arc_frame_row_hook = frame_row;
 #if XEVIOUS
     // dsp-cpp skips the long ROM checksum
-    G.mem[0x8500] = 0x10;
+    MEM(0x8500) = 0x10;
 #if SUPER
-    G.mem[0x015a] = 0xc3, G.mem[0x015b] = 0xe9, G.mem[0x015c] = 0x01;
-    G.mem[0x0263] = 0x18, G.mem[0x0264] = 0x00;
-    G.mem[0x0450] = 0x18, G.mem[0x0451] = 0x00;
+    G.rom[0x015a] = 0xc3, G.rom[0x015b] = 0xe9, G.rom[0x015c] = 0x01;
+    G.rom[0x0263] = 0x18, G.rom[0x0264] = 0x00;
+    G.rom[0x0450] = 0x18, G.rom[0x0451] = 0x00;
 #else
-    G.mem[0x015b] = 0xc3, G.mem[0x015c] = 0xe7, G.mem[0x015d] = 0x01;
-    G.mem[0x0261] = 0x18, G.mem[0x0262] = 0x00;
+    G.rom[0x015b] = 0xc3, G.rom[0x015c] = 0xe7, G.rom[0x015d] = 0x01;
+    G.rom[0x0261] = 0x18, G.rom[0x0262] = 0x00;
 #endif
 #endif
 #if HAS50
@@ -1148,7 +1183,7 @@ int arc_run_frame(const int16_t **audio)
     return G.naudio;
 }
 
-const uint16_t *arc_frame(void) { return G.fb; }
+const uint16_t *arc_frame(void) { return arc_fb_whole(&G.fb); }
 
 void arc_input(const arc_in *in)
 {

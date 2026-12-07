@@ -102,6 +102,12 @@ static const uint8_t kDtTab[128] = {
 
 
 static int16_t T_tl[kTlTabLen], T_sin[kSinLen];
+
+// MAME's fn_table[i], made when needed (16 KB a chip less: the CYD's heap)
+static inline uint32_t fn_table(const opn_core *O, int i)
+{
+    return (uint32_t)(i * 32 * O->freqbase_ * (1 << (kFreqSh - 10)));
+}
 static uint8_t T_eg_rate_select[32 + 64 + 32];
 static uint32_t T_sl[16];
 
@@ -190,9 +196,6 @@ void opn_set_prescaler(opn_core *O, int pres, int timer_prescaler, int ssg_pres)
         O->ssg_clock(O->user, (uint32_t)((double)(O->clock_) * 2 / ssg_pres));
     }
     opn_init_time_tables(O);
-    for (int i = 0; i < 4096; i++) {
-        O->fn_table_[(size_t)(i)] = (uint32_t)(i * 32 * O->freqbase_ * (1 << (kFreqSh - 10)));
-    }
     O->fn_max_ = (uint32_t)(0x20000 * O->freqbase_ * (1 << (kFreqSh - 10)));
 }
 
@@ -557,7 +560,7 @@ void opn_write_reg(opn_core *O, int reg, int value, int channel_base) {
                     const uint32_t fn = ((uint32_t)(O->fn_h_ & 7) << 8) + (uint32_t)(value);
                     const uint8_t blk = (uint8_t)(O->fn_h_ >> 3);
                     ch->kcode = (uint8_t)((blk << 2) | kOpnFkTable[fn >> 7]);
-                    ch->fc = O->fn_table_[(size_t)(fn * 2)] >> (7 - blk);
+                    ch->fc = fn_table(O, (int)(fn * 2)) >> (7 - blk);
                     ch->block_fnum = ((uint32_t)(blk) << 11) | fn;
                     ch->slot[kSlot1].incr = -1;
                     break;
@@ -570,7 +573,7 @@ void opn_write_reg(opn_core *O, int reg, int value, int channel_base) {
                     const uint32_t fn = ((uint32_t)(O->sl3_.fn_h & 7) << 8) + (uint32_t)(value);
                     const uint8_t blk = (uint8_t)(O->sl3_.fn_h >> 3);
                     O->sl3_.kcode[(size_t)(slot3)] = (uint8_t)((blk << 2) | kOpnFkTable[fn >> 7]);
-                    O->sl3_.fc[(size_t)(slot3)] = O->fn_table_[(size_t)(fn * 2)] >> (7 - blk);
+                    O->sl3_.fc[(size_t)(slot3)] = fn_table(O, (int)(fn * 2)) >> (7 - blk);
                     O->sl3_.block_fnum[(size_t)(slot3)] = fn;
                     if (O->nchannels > 2) O->channels_[2].slot[kSlot1].incr = -1;
                     break;
