@@ -47,11 +47,13 @@ static struct state {
     m6809d main;
     zd_z80 sound;
     ym2203d ym0, ym1;
-    uint8_t *mem, *mem_snd, *bank_rom;      // (on the heap) bank_rom: 5 x 0x2000
-    uint8_t *chars, *sprites, *tiles;
+    // the ROMs (dsp-cpp's 0x18000 image: 6000-ffff, the banks at 10000 and
+    // the fifth at 4000) and the decoded graphics are blobs (the CYD: in the flash)
+    const uint8_t *flat, *snd_rom, *chars, *sprites, *tiles;
+    uint8_t ram[0x3000], snd_ram[0x800];
     uint8_t palette_ram[0x200], sprite_buffer[0x200];
     uint16_t palette[0x100];
-    uint16_t *fb;
+    arc_fb fb;                          // (in bands when the heap is in pieces)
     uint8_t bank, soundlatch, in0, in1, in2, dsw_a, dsw_b;
     uint16_t scroll_x, scroll_y;
     bool flip;
@@ -72,7 +74,8 @@ static void set_color(int i)
 static uint8_t main_read(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0x2fff || a >= 0x6000) return G.mem[a];
+    if (a <= 0x2fff) return G.ram[a];
+    if (a >= 0x6000) return G.flat[a];
     switch (a) {
     case 0x3000: return G.in0;
     case 0x3001: return G.in1;
@@ -82,14 +85,17 @@ static uint8_t main_read(void *u, uint16_t a)
     default: break;
     }
     if (a >= 0x3800 && a <= 0x39ff) return G.palette_ram[a & 0x1ff];
-    if (a >= 0x4000 && a <= 0x5fff) return G.bank_rom[(G.bank % 5) * 0x2000 + (a & 0x1fff)];
+    if (a >= 0x4000 && a <= 0x5fff) {
+        const int b = G.bank % 5;
+        return G.flat[(b < 4 ? 0x10000 + b * 0x2000 : 0x4000) + (a & 0x1fff)];
+    }
     return 0;
 }
 
 static void main_write(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
-    if (a <= 0x2fff) G.mem[a] = v;
+    if (a <= 0x2fff) G.ram[a] = v;
     else if (a >= 0x3800 && a <= 0x39ff) {
         if (G.palette_ram[a & 0x1ff] != v) {
             G.palette_ram[a & 0x1ff] = v;
@@ -107,7 +113,8 @@ static void main_write(void *u, uint16_t a, uint8_t v)
 static uint8_t sound_read(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0x7fff || (a >= 0xc000 && a <= 0xc7ff)) return G.mem_snd[a];
+    if (a <= 0x7fff) return G.snd_rom[a];
+    if (a >= 0xc000 && a <= 0xc7ff) return G.snd_ram[a & 0x7ff];
     if (a == 0xc800) return G.soundlatch;
     return 0;
 }
@@ -116,7 +123,7 @@ static void sound_write(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
     if (a <= 0x7fff) return;
-    if (a >= 0xc000 && a <= 0xc7ff) G.mem_snd[a] = v;
+    if (a >= 0xc000 && a <= 0xc7ff) G.snd_ram[a & 0x7ff] = v;
     else if (a == 0xe000) ym2203d_control(&G.ym0, v);
     else if (a == 0xe001) ym2203d_write(&G.ym0, v);
     else if (a == 0xe002) ym2203d_control(&G.ym1, v);
@@ -143,8 +150,8 @@ static void sound_cycles(void *u, int c)
 static inline int bg_px(int bx, int by, bool *over)
 {
     const int f = (bx >> 4) * 32 + (by >> 4);
-    const uint8_t at = G.mem[0x2c00 + f];
-    const int nchar = G.mem[0x2800 + f] + ((at & 0xc0) << 2);
+    const uint8_t at = G.ram[0x2c00 + f];
+    const int nchar = G.ram[0x2800 + f] + ((at & 0xc0) << 2);
     const int sx = (at & 0x10) ? 15 - (bx & 15) : (bx & 15), sy = (at & 0x20) ? 15 - (by & 15) : (by & 15);
     const uint8_t pen = G.tiles[nchar * 256 + sy * 16 + sx];
     *over = (at & 8) != 0;
@@ -153,7 +160,7 @@ static inline int bg_px(int bx, int by, bool *over)
 
 static inline void put(int x, int y, uint16_t c)      // composite (256x256) -> picture
 {
-    if (y >= 16 && y < 16 + H) G.fb[(y - 16) * W + x] = c;
+    if (y >= 16 && y < 16 + H) arc_fb_row(&G.fb, y - 16)[x] = c;
 }
 
 static void update_video(void)
@@ -163,7 +170,7 @@ static void update_video(void)
         for (int x = 0; x < W; x++) {
             bool over;
             const int p = bg_px((x + G.scroll_x) & 0x1ff, by, &over);
-            G.fb[(y - 16) * W + x] = p ? G.palette[p - 1] : G.palette[0];
+            arc_fb_row(&G.fb, y - 16)[x] = p ? G.palette[p - 1] : G.palette[0];
         }
     }
     for (int f = 0x7f; f >= 0; f--) {
@@ -194,41 +201,32 @@ static void update_video(void)
         for (int x = 0; x < W; x++) {
             bool over;
             const int p = bg_px((x + G.scroll_x) & 0x1ff, by, &over);
-            if (over && p) G.fb[(y - 16) * W + x] = G.palette[p - 1];
+            uint16_t *o = arc_fb_row(&G.fb, y - 16);
+            if (over && p) o[x] = G.palette[p - 1];
             // the text, no scroll (pen 3 transparent)
             const int f = (y >> 3) * 32 + (x >> 3);
-            const uint8_t at = G.mem[0x2400 + f];
-            const int nchar = G.mem[0x2000 + f] + ((at & 0xc0) << 2);
+            const uint8_t at = G.ram[0x2400 + f];
+            const int nchar = G.ram[0x2000 + f] + ((at & 0xc0) << 2);
             const uint8_t pen = G.chars[nchar * 64 + (y & 7) * 8 + (x & 7)];
-            if (pen != 3) G.fb[(y - 16) * W + x] = G.palette[((at & 0x0f) << 2) + 0x80 + pen];
+            if (pen != 3) o[x] = G.palette[((at & 0x0f) << 2) + 0x80 + pen];
         }
     }
-    memcpy(G.sprite_buffer, G.mem + 0x1e00, 0x200);
+    memcpy(G.sprite_buffer, G.ram + 0x1e00, 0x200);
 }
+
+static const uint16_t *frame_row(int y) { return arc_fb_row(&G.fb, y); }
 
 bool arc_init(void)
 {
     if (!(G_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    G.mem = (uint8_t *)calloc(1, 0x10000);
-    G.mem_snd = (uint8_t *)calloc(1, 0x10000);
-    G.bank_rom = (uint8_t *)calloc(5, 0x2000);
-    G.fb = (uint16_t *)calloc(W * H, 2);
-    uint8_t *tmp = (uint8_t *)calloc(1, 0x18000);
-    if (!G.mem || !G.mem_snd || !G.bank_rom || !G.fb || !tmp) return false;
-    if (!ARC_LOAD(kMain, tmp, 0x18000)) return false;
-    memcpy(G.mem + 0x8000, tmp + 0x8000, 0x8000);
-    for (int f = 0; f < 4; f++) memcpy(G.bank_rom + f * 0x2000, tmp + 0x10000 + f * 0x2000, 0x2000);
-    memcpy(G.mem + 0x6000, tmp + 0x6000, 0x2000);
-    memcpy(G.bank_rom + 4 * 0x2000, tmp + 0x4000, 0x2000);
-    if (!ARC_LOAD(kSound, G.mem_snd, 0x8000)) return false;
-    memset(tmp, 0, 0x18000);
     arc_layout cl = { 8, 8, 1024, 2, 128, false, false, false, {4, 0}, kPsX, kPsY };
-    if (!ARC_LOAD(kChar, tmp, 0x4000) || !(G.chars = arc_gfx_decode(&cl, tmp, 0x4000))) return false;
     arc_layout tl = { 16, 16, 1024, 3, 256, false, false, false, {0x10000 * 8, 0x8000 * 8, 0}, kPtX, kPtY };
-    if (!ARC_LOAD(kTiles, tmp, 0x18000) || !(G.tiles = arc_gfx_decode(&tl, tmp, 0x18000))) return false;
     arc_layout sl = { 16, 16, 1024, 4, 512, false, false, false, {0xc000 * 8 + 4, 0xc000 * 8, 4, 0}, kPsX, kPsY };
-    if (!ARC_LOAD(kSprites, tmp, 0x18000) || !(G.sprites = arc_gfx_decode(&sl, tmp, 0x18000))) return false;
-    free(tmp);
+    if (!(G.flat = ARC_ROM_BLOB("main", kMain, 0x18000)) || !(G.snd_rom = ARC_ROM_BLOB("sound", kSound, 0x8000)) ||
+        !(G.chars = ARC_GFX_ROMS("chars", kChar, 0x4000, &cl, 1)) || !(G.tiles = ARC_GFX_ROMS("tiles", kTiles, 0x18000, &tl, 2)) ||
+        !(G.sprites = ARC_GFX_ROMS("sprites", kSprites, 0x18000, &sl, 3)) || !arc_fb_init(&G.fb, W, H))
+        return false;
+    arc_frame_row_hook = frame_row;
     G.main.read = main_read;
     G.main.write = main_write;
     G.sound.read = sound_read;
@@ -246,7 +244,7 @@ bool arc_init(void)
 
 void arc_reset(void)
 {
-    memset(G.mem, 0, 0x6000);                // (work RAM and video RAM; the ROM stays)
+    memset(G.ram, 0, sizeof G.ram);          // (work RAM and video RAM; the ROM stays)
     m6809d_reset(&G.main);
     zd_reset(&G.sound);
     ym2203d_reset(&G.ym0);
@@ -286,7 +284,7 @@ int arc_run_frame(const int16_t **audio)
     return G.naudio;
 }
 
-const uint16_t *arc_frame(void) { return G.fb; }
+const uint16_t *arc_frame(void) { return arc_fb_whole(&G.fb); }
 
 static uint8_t joy(unsigned b)
 {
