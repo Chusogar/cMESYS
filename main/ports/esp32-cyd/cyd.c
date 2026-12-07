@@ -35,7 +35,7 @@ static bool landscape;
 // ----------------------------------------------------------------------------
 // Settings (NVS)
 // ----------------------------------------------------------------------------
-cyd_settings_t cyd_cfg = { .invert = 1, .bgr = 0, .rot180 = 0, .volume = 2 };
+cyd_settings_t cyd_cfg = { .invert = 0, .bgr = 0, .rot180 = 0, .volume = 2 };
 static const cyd_game_t *game;
 
 void cyd_settings_load(void)
