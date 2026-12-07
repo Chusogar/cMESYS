@@ -38,7 +38,7 @@
 
 static const char *const kSets[] = { "swtrilgy", NULL };
 const arc_info arc_game = { "swtrilgy", "Star Wars Trilogy Arcade", "Sega / LucasArts", 1998, W, H, FPS, RATE, kSets,
-                            { "GATILLO", "PULGAR", "EVENTO 1", "EVENTO 2" }, ARC_JOY_8WAY };
+                            { "GATILLO", "PULGAR", "EVENTO 1", "EVENTO 2" }, ARC_JOY_8WAY, true };
 
 static struct state {
     ppcd cpu;
@@ -1259,8 +1259,13 @@ static void approach(int *v, int target)
 int arc_run_frame(const int16_t **audio)
 {
     const unsigned p = S.in.p[0];
-    approach(&S.joy_x, (p & AP_LEFT) ? 0x00 : (p & AP_RIGHT) ? 0xff : 0x80);
-    approach(&S.joy_y, (p & AP_UP) ? 0x00 : (p & AP_DOWN) ? 0xff : 0x80);
+    if (S.in.aim) {                     // the mouse: the yoke as far as it points from the centre
+        S.joy_x = S.in.aim_x * 255 / (W - 1);
+        S.joy_y = S.in.aim_y * 255 / (H - 1);
+    } else {
+        approach(&S.joy_x, (p & AP_LEFT) ? 0x00 : (p & AP_RIGHT) ? 0xff : 0x80);
+        approach(&S.joy_y, (p & AP_UP) ? 0x00 : (p & AP_DOWN) ? 0xff : 0x80);
+    }
 
     const int frame_cycles = (int)((double)S.cpu_hz / FPS);
     const int line_cycles = frame_cycles / 424;

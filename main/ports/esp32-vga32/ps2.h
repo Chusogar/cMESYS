@@ -11,6 +11,9 @@
 
 void ps2_start(void);
 bool ps2_mouse_touch(int *x, int *y);   // framebuffer coordinates
+// the pointer (framebuffer coordinates) and the buttons (bit 0 left, 1 right,
+// 2 middle); false: no mouse
+bool ps2_mouse_state(int *x, int *y, unsigned *buttons);
 bool ps2_boot_held(void);
 int ps2_menu_char(void);                // a typed character, or -1
 void ps2_flush_keys(void);

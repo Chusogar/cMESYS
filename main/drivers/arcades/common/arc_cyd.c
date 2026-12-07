@@ -43,6 +43,32 @@ static int char_keys(char c, int *k)
     }
 }
 
+#ifdef CYD_MOUSE
+// A light gun (arc_info.gun) on the VGA32: the PS/2 mouse aims once it moves
+// (left / right buttons: buttons 1 / 2); the cursors take over again
+static void aim(arc_in *in)
+{
+    static int last_x = -1, last_y = -1;
+    static bool aiming;
+    int x, y;
+    unsigned mb;
+    if (!arc_game.gun || !cyd_mouse(&x, &y, &mb)) return;
+    if (x != last_x || y != last_y || mb) aiming = true;
+    last_x = x, last_y = y;
+    if (in->p[0] & (AP_UP | AP_DOWN | AP_LEFT | AP_RIGHT)) aiming = false;
+    if (!aiming) return;
+    // the screen's (x, y) -> the picture's (as render() places it)
+    const int w = arc_game.w, h = arc_game.h;
+    const int xs = w > 360 ? 2 : 1, sw = w / xs, ox = (320 - sw) / 2, oy = (240 - h) / 2;
+    int gx = (x - ox) * xs, gy = y - oy;
+    gx = gx < 0 ? 0 : gx >= w ? w - 1 : gx;
+    gy = gy < 0 ? 0 : gy >= h ? h - 1 : gy;
+    in->aim = true, in->aim_x = gx, in->aim_y = gy;
+    if (mb & 1) in->p[0] |= AP_B1;
+    if (mb & 2) in->p[0] |= AP_B2;
+}
+#endif
+
 static void key(int code, bool down) { if (down) typed |= (unsigned)code; }
 static void keys_clear(void) { typed = 0; }
 
@@ -68,6 +94,9 @@ static int frame(const int16_t **audio)
     in.p[0] = (held | typed) & 0xffff;
     in.coin1 = coin_frames > 0 || (typed & 0x10000);
     if (coin_frames > 0) coin_frames--;
+#ifdef CYD_MOUSE
+    aim(&in);
+#endif
     arc_input(&in);
     return arc_run_frame(audio);
 }
@@ -112,5 +141,8 @@ void app_main(void)
     if (arc_game.button[0]) kMachine.zone_label[10] = kMachine.zone_label[11] = arc_game.button[0];
     if (arc_game.button[1]) kMachine.zone_label[8] = kMachine.zone_label[9] = arc_game.button[1];
     kMachine.zone_label[2] = arc_game.button[2];
+#ifdef CYD_MOUSE
+    if (arc_game.gun) cyd_mouse_raw(true);  // (the mouse is the gun, not the touch)
+#endif
     comp_cyd_start(&kMachine);
 }
