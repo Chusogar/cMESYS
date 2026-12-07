@@ -61,7 +61,8 @@ static struct state {
     const uint8_t *rom, *oki_rom, *chars, *bg, *fg, *sprites;   // blobs, the graphics raw
     uint16_t ram[0x2000], vram1[0x800], vram2[0x1000], vram3[0x1000], sprite_ram[0x1000], pal_ram[0x1000];
     uint16_t palette[0x1000];
-    uint8_t sound_rom[0x10000], sound_ram[0x800];   // (the ROM's last 4 KB hidden)
+    uint8_t sound_ram[0x800];
+    const uint8_t *sound_rom;           // (a blob: its last 4 KB hidden)
     arc_fb fb;
     uint16_t sx_txt, sy_txt, sx_bg, sy_bg, sx_fg, sy_fg;
     uint8_t sy_txt_off, sy_bg_off, sy_fg_off, soundlatch, in0;
@@ -292,33 +293,17 @@ static const uint8_t *word_blob(const char *name, const arc_rom *high, const arc
 {
     arc_blob b;
     uint32_t key = arc_rom_key(high, n, arc_rom_key(low, n, size));
-    if (arc_blob_begin(&b, name, size, key)) {
-        uint8_t *h = (uint8_t *)malloc(0x20000), *l = (uint8_t *)malloc(0x20000), *w = (uint8_t *)malloc(0x1000);
-        if (!h || !l || !w) return NULL;
-        for (int k = 0; k < n && !b.err; k++) {
-            arc_rom one = high[k], two = low[k];
-            one.offset = two.offset = 0;
-            if (!arc_load(&one, 1, h, one.size) || !arc_load(&two, 1, l, two.size)) { b.err = true; break; }
-            for (uint32_t a = 0; a < one.size; a += 0x800) {
-                for (int i = 0; i < 0x800; i++) {
-                    w[i * 2] = h[a + i];
-                    w[i * 2 + 1] = l[a + i];
-                }
-                arc_blob_write(&b, high[k].offset * 2 + a * 2, w, 0x1000);
-            }
-        }
-        free(h);
-        free(l);
-        free(w);
-    }
+    if (arc_blob_begin(&b, name, size, key))
+        for (int k = 0; k < n && !b.err; k++)
+            if (!arc_blob_load_pair(&b, &high[k], &low[k], high[k].offset * 2)) b.err = true;
     return arc_blob_end(&b);
 }
 
 bool arc_init(void)
 {
-    if (!(S_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&S.fb, W, H)) return false;
+    if (!(S_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
     arc_frame_row_hook = frame_row;
-    if (!(S.rom = word_blob("program", kHigh, kLow, 1, 0x40000)) || !ARC_LOAD(kSound, S.sound_rom, 0x10000) ||
+    if (!(S.rom = word_blob("program", kHigh, kLow, 1, 0x40000)) || !(S.sound_rom = ARC_ROM_BLOB("sound", kSound, 0x10000)) ||
         !(S.oki_rom = ARC_ROM_BLOB("oki", kOki, 0x20000)) || !(S.chars = ARC_ROM_BLOB("chars", kChars, 0x10000)) ||
         !(S.bg = ARC_ROM_BLOB("bg", kBg, 0x80000)) || !(S.fg = ARC_ROM_BLOB("fg", kFg, 0x80000)) ||
         !(S.sprites = word_blob("sprites", kSprHigh, kSprLow, 4, 0x100000)))
@@ -336,6 +321,7 @@ bool arc_init(void)
     m68kd_init(&cpu, MAIN_CLOCK, M68K_T_68000);
     cpu.read_word = cpu_rd;
     cpu.write_word = cpu_wr;
+    if (!arc_fb_init(&S.fb, W, H)) return false;   // (the picture last)
     arc_reset();
     return true;
 }

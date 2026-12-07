@@ -111,10 +111,11 @@ static struct state {
     uint8_t gfx_bank[3];
 #endif
     uint8_t rom[0x4000], ram[0x800], videoram[0x400], attributes[0x40], sprites[0x20], bullets[0x20], misc[0x100];
-    uint8_t *chars, *sprite_gfx;
+    const uint8_t *chars, *sprite_gfx;  // blobs (the CYD: in the flash)
     uint16_t palette[64];
-    uint16_t compose[256 * 256];
-    uint16_t *fb;
+    // the 256 x 256 the layers are drawn in (in bands when the heap is in
+    // pieces); the picture is its columns 16-239, shown from it (frame_row)
+    arc_fb compose;
     bool nmi_enable, stars_enable;
     uint32_t stars_scroll;
     uint8_t in0, in1, dsw_a, dsw_b, dsw_c;
@@ -123,6 +124,8 @@ static struct state {
     int naudio;
 } *G_;
 #define G (*G_)
+
+#define CP(y, x) arc_fb_row(&G.compose, y)[x]
 
 // the attributes, sprites and bullets block
 static uint8_t obj_r(uint8_t off)
@@ -426,8 +429,8 @@ static int frogger_color(uint8_t v) { return ((((v >> 1) & 3) + ((v << 2) & 4)) 
 static void update_video(void)
 {
     // half of the (turned) screen is the river
-    for (int i = 0; i < 128 * 256; i++) G.compose[i] = G.palette[35];
-    for (int i = 128 * 256; i < 256 * 256; i++) G.compose[i] = G.palette[0];
+    for (int y = 0; y < 256; y++)
+        for (int x = 0; x < 256; x++) CP(y, x) = G.palette[y < 128 ? 35 : 0];
     for (int offset = 0; offset < 0x400; offset++) {
         const int tile_x = 31 - (offset >> 5), tile_y = offset & 31;
         const uint8_t attr = G.attributes[tile_y * 2];
@@ -437,7 +440,7 @@ static void update_video(void)
         for (int y = 0; y < 8; y++)
             for (int x = 0; x < 8; x++) {
                 const uint8_t p = px[y * 8 + x];
-                if (p) G.compose[(tile_y * 8 + y) * 256 + ((scroll + x) & 0xff)] = G.palette[p + color];
+                if (p) CP((tile_y * 8 + y), ((scroll + x) & 0xff)) = G.palette[p + color];
             }
     }
     for (int i = 7; i >= 0; i--) {
@@ -454,11 +457,10 @@ static void update_video(void)
             const int src_y = fy ? 15 - py : py;
             for (int qx = 0; qx < 16; qx++) {
                 const uint8_t p = px[src_y * 16 + (fx ? 15 - qx : qx)];
-                if (p) G.compose[sy * 256 + ((x + qx) & 0xff)] = G.palette[p + color];
+                if (p) CP(sy, ((x + qx) & 0xff)) = G.palette[p + color];
             }
         }
     }
-    for (int y = 0; y < H; y++) memcpy(G.fb + y * W, G.compose + y * 256 + 16, W * 2);
 }
 #else
 static void update_video(void)
@@ -477,7 +479,7 @@ static void update_video(void)
         for (int y = 0; y < 8; y++)
             for (int x = 0; x < 8; x++) {
                 const uint8_t p = px[y * 8 + x];
-                G.compose[(tile_y * 8 + y) * 256 + ((scroll + x) & 0xff)] = p ? G.palette[p + color] : 0;
+                CP((tile_y * 8 + y), ((scroll + x) & 0xff)) = p ? G.palette[p + color] : 0;
             }
     }
     if (G.stars_enable) {
@@ -485,9 +487,9 @@ static void update_video(void)
         for (int n = 0; n < 64; n++) {
             rng = rng * 1664525u + 1013904223u;
             const int x = (int)((rng >> 8) + G.stars_scroll) & 0xff, y = (int)(rng >> 16) & 0xff;
-            if (G.compose[y * 256 + x] != 0) continue;
+            if (CP(y, x) != 0) continue;
             const uint32_t c = 0x40 + ((rng >> 24) & 3) * 0x3f;
-            G.compose[y * 256 + x] = arc_rgb565(c << 16 | c << 8 | c);
+            CP(y, x) = arc_rgb565(c << 16 | c << 8 | c);
         }
     }
     for (int f = 0; f < 8; f++) {
@@ -496,7 +498,7 @@ static void update_video(void)
         const uint16_t color = G.palette[SCRAMBLE ? 32 : f == 7 ? 33 : 32];
         const int x = G.bullets[1 + f * 4];
         for (int dy = 0; dy < (SCRAMBLE ? 2 : 4); dy++)
-            if (y + dy >= 0 && y + dy < 256) G.compose[(y + dy) * 256 + x] = color;
+            if (y + dy >= 0 && y + dy < 256) CP((y + dy), x) = color;
     }
     for (int i = 7; i >= 0; i--) {
         const uint8_t *e = &G.sprites[i * 4];
@@ -517,22 +519,34 @@ static void update_video(void)
             const int src_y = fy ? 15 - py : py;
             for (int qx = 0; qx < 16; qx++) {
                 const uint8_t p = px[src_y * 16 + (fx ? 15 - qx : qx)];
-                if (p) G.compose[sy * 256 + ((x + qx) & 0xff)] = G.palette[p + color];
+                if (p) CP(sy, ((x + qx) & 0xff)) = G.palette[p + color];
             }
         }
     }
-    for (int y = 0; y < H; y++) memcpy(G.fb + y * W, G.compose + y * 256 + 16, W * 2);
     G.stars_scroll++;
 }
 #endif
 
+static const uint16_t *frame_row(int y) { return &CP(y, 16); }
+
+// a decoded set as a blob
+static const uint8_t *gfx_blob(const char *name, const arc_layout *l, const uint8_t *gfx, uint32_t seed)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(l->total * l->width * l->height), ARC_ROM_KEY(kGfx, seed)))
+        arc_blob_gfx(&b, l, gfx, GFX_SIZE, 0);
+    return arc_blob_done(&b, name);
+}
+
 bool arc_init(void)
 {
     if (!(G_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    G.fb = (uint16_t *)calloc(W * H, 2);
-    uint8_t gfx[GFX_SIZE], prom[0x20];
-    if (!G.fb || !ARC_LOAD(kCpu, G.rom, ROM_SIZE) || !ARC_LOAD(kGfx, gfx, sizeof gfx) || !ARC_LOAD(kPal, prom, sizeof prom))
+    uint8_t prom[0x20];
+    uint8_t *gfx = (uint8_t *)malloc(GFX_SIZE);         // (not on the stack: the CYD's is 6 KB)
+    if (!gfx || !ARC_LOAD(kCpu, G.rom, ROM_SIZE) || !ARC_LOAD(kGfx, gfx, GFX_SIZE) || !ARC_LOAD(kPal, prom, sizeof prom)) {
+        free(gfx);
         return false;
+    }
 #if MOONCRST
     for (int f = 0; f < 0x4000; f++) {  // the opcodes and data encrypted alike
         const uint8_t c1 = G.rom[f];
@@ -553,8 +567,11 @@ bool arc_init(void)
 #endif
     arc_layout cl = { 8, 8, CHARS, 2, 64, false, true, false, {0, CHARS * 64}, kX8, kY8 };
     arc_layout sl = { 16, 16, SPRITES, 2, 256, false, true, false, {0, SPRITES * 256}, kX16, kY16 };
-    if (!(G.chars = arc_gfx_decode(&cl, gfx, sizeof gfx)) || !(G.sprite_gfx = arc_gfx_decode(&sl, gfx, sizeof gfx)))
-        return false;
+    G.chars = gfx_blob("chars", &cl, gfx, 1);
+    G.sprite_gfx = G.chars ? gfx_blob("sprites", &sl, gfx, 2) : NULL;
+    free(gfx);
+    if (!G.sprite_gfx || !arc_fb_init(&G.compose, 256, 256)) return false;
+    arc_frame_row_hook = frame_row;
     static const arc_resnet nets[3] = {{3, {1000, 470, 220}, 470, 0}, {3, {1000, 470, 220}, 470, 0}, {2, {470, 220}, 470, 0}};
     double w[3][8];
     arc_resistor_weights(0, 255, -1.0, nets, 3, w);
@@ -631,7 +648,7 @@ int arc_run_frame(const int16_t **audio)
     return G.naudio;
 }
 
-const uint16_t *arc_frame(void) { return G.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 void arc_input(const arc_in *in)
 {

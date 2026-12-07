@@ -13,7 +13,7 @@ typedef int esp_partition_mmap_handle_t;
 typedef struct { uint32_t size; } esp_partition_t;
 #define ESP_LOGE(t, ...) (fprintf(stderr, "E %s: ", t), fprintf(stderr, __VA_ARGS__), fputc('\n', stderr))
 #define ESP_LOGI(t, ...) (fprintf(stderr, "I %s: ", t), fprintf(stderr, __VA_ARGS__), fputc('\n', stderr))
-static esp_partition_t sim_part = { 0x200000 };
+static esp_partition_t sim_part = { 0x2F0000 };   // (partitions_arccache.csv)
 static uint8_t *sim_flash;
 static int sim_erases;
 static void sim_save(void)

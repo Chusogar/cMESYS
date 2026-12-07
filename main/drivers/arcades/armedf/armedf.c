@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../common/arc.h"
+#include "../../../rom/romfs.h"
 #include "../../../cpu/m68kdsp/m68kdsp.h"
 #include "../../../cpu/z80dsp/z80dsp.h"
 #include "../../../sound/ym3812dsp.h"
@@ -158,15 +159,45 @@ static const arc_layout kTileL = { 16, 16, 0x400, 4, 1024, false, false, false, 
 static const arc_layout kSprL = { 16, 16, SPRITES, 4, 512, false, false, false, {0, 1, 2, 3}, kSprX, kSprY };
 
 // the machine on the heap
+// the work RAM's two ranges, one after the other (RAMI: an address's word)
+#if !NB1414
+#define RAMI(a) ((a) < 0x6c000 ? ((a) - 0x61000) >> 1 : 0x2800 + (((a) - 0x6c000) >> 1))
+#define RAM_WORDS (0x2800 + 0x400)
+#else
+#define RAMI(a) ((a) < 0x6a000 ? ((a) - 0x60400) >> 1 : 0x1e00 + (((a) - 0x6a000) >> 1))
+#define RAM_WORDS (0x1e00 + 0x500)
+#endif
+
+#if ARC_VARIANT >= 2
+#define SND_RAM 0xc000                  // the sound RAM from here (ROM below)
+#else
+#define SND_RAM 0xf800
+#endif
+
+// what the picture is drawn from (ARC_SMALL: a copy of it is kept at the
+// frame's line 248, and the picture made from it a band at a time as shown)
+typedef struct {
+    uint16_t ram_bg[0x800], ram_fg[0x800], ram_clut[0x800], sprite_buffer[0x800], palette[0x801];
+    uint8_t ram_txt[0x1000];
+    uint16_t video_reg, scroll_fg_x, scroll_fg_y, scroll_bg_x, scroll_bg_y;
+} video;
+
 static struct state {
     zd_z80 sound;
     ym3812d ym;
     const uint8_t *rom, *chars, *bg, *fg, *sprites;   // blobs, the graphics raw
-    uint16_t ram[0x6400], ram_bg[0x800], ram_fg[0x800], ram_clut[0x800], ram_sprites[0x800], sprite_buffer[0x800];
-    uint16_t pal_raw[0x800], palette[0x801];
-    uint8_t ram_txt[0x1000], nb_rom[0x4000], sound_mem[0x10000];
+    uint16_t ram[RAM_WORDS], ram_sprites[0x800];
+    uint16_t pal_raw[0x800];
+    uint8_t sound_ram[0x10000 - SND_RAM];
+    const uint8_t *nb_rom, *sound_rom;  // blobs
+    video v;
+#if ARC_SMALL
+    video shown;                        // (the copy)
+    arc_lazy lazy;
+#else
     arc_fb fb;
-    uint16_t video_reg, scroll_fg_x, scroll_fg_y, scroll_bg_x, scroll_bg_y, in0, in1;
+#endif
+    uint16_t in0, in1;
     uint8_t dsw_a, dsw_b, soundlatch, frame_counter;
     int32_t dac0, dac1;
     int64_t audio_acc, sound_irq_acc;
@@ -179,7 +210,7 @@ static struct state {
 static void set_color(int i, uint16_t v)
 {
     A.pal_raw[i] = v;
-    A.palette[i] = arc_rgb565((uint32_t)((v >> 8 & 15) * 255 / 15) << 16 | (uint32_t)((v >> 4 & 15) * 255 / 15) << 8 |
+    A.v.palette[i] = arc_rgb565((uint32_t)((v >> 8 & 15) * 255 / 15) << 16 | (uint32_t)((v >> 4 & 15) * 255 / 15) << 8 |
                               (uint32_t)((v & 15) * 255 / 15));
 }
 
@@ -193,24 +224,24 @@ static uint16_t read16(uint32_t a)
     if (a <= 0x5ffff) return (uint16_t)(A.rom[a & ~1u] << 8 | A.rom[a | 1]);
 #if !NB1414
     if (a >= 0x60000 && a <= 0x60fff) return A.ram_sprites[(a & 0xfff) >> 1];
-    if ((a >= 0x61000 && a <= 0x65fff) || (a >= 0x6c008 && a <= 0x6c7ff)) return A.ram[(a - 0x60000) >> 1];
-    if (a >= 0x66000 && a <= 0x66fff) return A.ram_bg[(a & 0xfff) >> 1];
-    if (a >= 0x67000 && a <= 0x67fff) return A.ram_fg[(a & 0xfff) >> 1];
-    if (a >= 0x68000 && a <= 0x69fff) return A.ram_txt[(a & 0x1fff) >> 1];
+    if ((a >= 0x61000 && a <= 0x65fff) || (a >= 0x6c008 && a <= 0x6c7ff)) return A.ram[RAMI(a)];
+    if (a >= 0x66000 && a <= 0x66fff) return A.v.ram_bg[(a & 0xfff) >> 1];
+    if (a >= 0x67000 && a <= 0x67fff) return A.v.ram_fg[(a & 0xfff) >> 1];
+    if (a >= 0x68000 && a <= 0x69fff) return A.v.ram_txt[(a & 0x1fff) >> 1];
     if (a >= 0x6a000 && a <= 0x6afff) return A.pal_raw[(a & 0xfff) >> 1];
-    if (a >= 0x6b000 && a <= 0x6bfff) return A.ram_clut[(a & 0xfff) >> 1];
+    if (a >= 0x6b000 && a <= 0x6bfff) return A.v.ram_clut[(a & 0xfff) >> 1];
     if (a == 0x6c000) return A.in0;
     if (a == 0x6c002) return A.in1;
     if (a == 0x6c004) return A.dsw_a;
     if (a == 0x6c006) return A.dsw_b;
 #else
     if (a >= 0x60000 && a <= 0x603ff) return A.ram_sprites[(a & 0xfff) >> 1];
-    if ((a >= 0x60400 && a <= 0x63fff) || (a >= 0x6a000 && a <= 0x6a9ff)) return A.ram[(a - 0x60000) >> 1];
+    if ((a >= 0x60400 && a <= 0x63fff) || (a >= 0x6a000 && a <= 0x6a9ff)) return A.ram[RAMI(a)];
     if (a >= 0x64000 && a <= 0x64fff) return A.pal_raw[(a & 0xfff) >> 1];
-    if (a >= 0x68000 && a <= 0x69fff) return A.ram_txt[(a & 0x1fff) >> 1];
-    if (a >= 0x6c000 && a <= 0x6cfff) return A.ram_clut[(a & 0xfff) >> 1];
-    if (a >= 0x70000 && a <= 0x70fff) return A.ram_fg[(a & 0xfff) >> 1];
-    if (a >= 0x74000 && a <= 0x74fff) return A.ram_bg[(a & 0xfff) >> 1];
+    if (a >= 0x68000 && a <= 0x69fff) return A.v.ram_txt[(a & 0x1fff) >> 1];
+    if (a >= 0x6c000 && a <= 0x6cfff) return A.v.ram_clut[(a & 0xfff) >> 1];
+    if (a >= 0x70000 && a <= 0x70fff) return A.v.ram_fg[(a & 0xfff) >> 1];
+    if (a >= 0x74000 && a <= 0x74fff) return A.v.ram_bg[(a & 0xfff) >> 1];
     if (a == 0x78000) return A.in0;
     if (a == 0x78002) return A.in1;
     if (a == 0x78004) return A.dsw_a;
@@ -225,32 +256,32 @@ static void write16(uint32_t a, uint16_t v)
     if (a <= 0x5ffff) return;
 #if !NB1414
     if (a >= 0x60000 && a <= 0x60fff) A.ram_sprites[(a & 0xfff) >> 1] = v;
-    else if ((a >= 0x61000 && a <= 0x65fff) || (a >= 0x6c000 && a <= 0x6c7ff)) A.ram[(a - 0x60000) >> 1] = v;
-    else if (a >= 0x66000 && a <= 0x66fff) A.ram_bg[(a & 0xfff) >> 1] = v;
-    else if (a >= 0x67000 && a <= 0x67fff) A.ram_fg[(a & 0xfff) >> 1] = v;
-    else if (a >= 0x68000 && a <= 0x69fff) A.ram_txt[(a & 0x1fff) >> 1] = (uint8_t)v;
+    else if ((a >= 0x61000 && a <= 0x65fff) || (a >= 0x6c000 && a <= 0x6c7ff)) A.ram[RAMI(a)] = v;
+    else if (a >= 0x66000 && a <= 0x66fff) A.v.ram_bg[(a & 0xfff) >> 1] = v;
+    else if (a >= 0x67000 && a <= 0x67fff) A.v.ram_fg[(a & 0xfff) >> 1] = v;
+    else if (a >= 0x68000 && a <= 0x69fff) A.v.ram_txt[(a & 0x1fff) >> 1] = (uint8_t)v;
     else if (a >= 0x6a000 && a <= 0x6afff) set_color((a & 0xfff) >> 1, v);
-    else if (a >= 0x6b000 && a <= 0x6bfff) A.ram_clut[(a & 0xfff) >> 1] = v;
-    else if (a == 0x6d000) A.video_reg = v;
-    else if (a == 0x6d002) A.scroll_bg_x = v;
-    else if (a == 0x6d004) A.scroll_bg_y = v;
-    else if (a == 0x6d006) A.scroll_fg_x = v;
-    else if (a == 0x6d008) A.scroll_fg_y = v;
+    else if (a >= 0x6b000 && a <= 0x6bfff) A.v.ram_clut[(a & 0xfff) >> 1] = v;
+    else if (a == 0x6d000) A.v.video_reg = v;
+    else if (a == 0x6d002) A.v.scroll_bg_x = v;
+    else if (a == 0x6d004) A.v.scroll_bg_y = v;
+    else if (a == 0x6d006) A.v.scroll_fg_x = v;
+    else if (a == 0x6d008) A.v.scroll_fg_y = v;
     else if (a == 0x6d00a) A.soundlatch = (uint8_t)(((v & 0x7f) << 1) | 1);
     else if (a == 0x6d00e) m68kd_set_irq(&cpu, IRQ_LEVEL, M68_CLEAR);
 #else
     if (a >= 0x60000 && a <= 0x603ff) A.ram_sprites[(a & 0xfff) >> 1] = v;
-    else if ((a >= 0x60400 && a <= 0x63fff) || (a >= 0x6a000 && a <= 0x6a9ff)) A.ram[(a - 0x60000) >> 1] = v;
+    else if ((a >= 0x60400 && a <= 0x63fff) || (a >= 0x6a000 && a <= 0x6a9ff)) A.ram[RAMI(a)] = v;
     else if (a >= 0x64000 && a <= 0x64fff) set_color((a & 0xfff) >> 1, v);
-    else if (a >= 0x68000 && a <= 0x69fff) A.ram_txt[(a & 0x1fff) >> 1] = (uint8_t)v;
-    else if (a >= 0x6c000 && a <= 0x6cfff) A.ram_clut[(a & 0xfff) >> 1] = v;
-    else if (a >= 0x70000 && a <= 0x70fff) A.ram_fg[(a & 0xfff) >> 1] = v;
-    else if (a >= 0x74000 && a <= 0x74fff) A.ram_bg[(a & 0xfff) >> 1] = v;
+    else if (a >= 0x68000 && a <= 0x69fff) A.v.ram_txt[(a & 0x1fff) >> 1] = (uint8_t)v;
+    else if (a >= 0x6c000 && a <= 0x6cfff) A.v.ram_clut[(a & 0xfff) >> 1] = v;
+    else if (a >= 0x70000 && a <= 0x70fff) A.v.ram_fg[(a & 0xfff) >> 1] = v;
+    else if (a >= 0x74000 && a <= 0x74fff) A.v.ram_bg[(a & 0xfff) >> 1] = v;
     else if (a == 0x7c000) {
-        if ((v & 0x4000) && !(A.video_reg & 0x4000)) nb_exec();
-        A.video_reg = v;
-    } else if (a == 0x7c002) A.scroll_bg_x = v;
-    else if (a == 0x7c004) A.scroll_bg_y = v;
+        if ((v & 0x4000) && !(A.v.video_reg & 0x4000)) nb_exec();
+        A.v.video_reg = v;
+    } else if (a == 0x7c002) A.v.scroll_bg_x = v;
+    else if (a == 0x7c004) A.v.scroll_bg_y = v;
     else if (a == 0x7c00a) A.soundlatch = (uint8_t)(((v & 0x7f) << 1) | 1);
     else if (a == 0x7c00e) m68kd_set_irq(&cpu, IRQ_LEVEL, M68_CLEAR);
 #endif
@@ -263,7 +294,7 @@ static void cpu_wr(void *u_, uint32_t a, uint16_t v) { (void)u_; write16(a, (uin
 // ---------------------------------------------------------------------------
 // The NB1414M4: messages from its ROM into the text RAM
 
-#define TXT(i) A.ram_txt[(size_t)(i) & 0xfff]
+#define TXT(i) A.v.ram_txt[(size_t)(i) & 0xfff]
 #define NB(i) A.nb_rom[(size_t)(i) & 0x3fff]
 #define NBW(i) (((NB(i) << 8) | NB((i) + 1)) & 0x3fff)
 
@@ -289,7 +320,7 @@ static void nb_score(int dst, int src_base)
 {
     int first = 0;
     for (int f = 0; f < 6; f++) {
-        const uint8_t res = (uint8_t)((A.ram_txt[(f >> 1) + 5 + src_base * 3] >> ((~(f & 1) & 1) * 4)) & 0xf);
+        const uint8_t res = (uint8_t)((A.v.ram_txt[(f >> 1) + 5 + src_base * 3] >> ((~(f & 1) & 1) * 4)) & 0xf);
         if (first || res) {
             TXT(f + dst) = (uint8_t)(res + 0x30);
             first = 1;
@@ -304,13 +335,13 @@ static void nb_score(int dst, int src_base)
 
 static void nb_insert_coin(void)
 {
-    if (A.ram_txt[0xf] == 0) nb_dma(3, NBW(1), 0x10, (A.frame_counter & 0x10) != 0);
+    if (A.v.ram_txt[0xf] == 0) nb_dma(3, NBW(1), 0x10, (A.frame_counter & 0x10) != 0);
     else nb_dma(0x4b, NBW(0x49), 0x18, true);
 }
 
 static void nb_credit(void)
 {
-    const uint8_t credits = A.ram_txt[0xf];
+    const uint8_t credits = A.v.ram_txt[0xf];
     const bool flicker = (A.frame_counter & 0x10) != 0;
     nb_dma(0x25, NBW(0x23), 0x10, true);
     const int dst = NBW(0x45);
@@ -331,26 +362,26 @@ static void nb_0200(uint8_t command)
 
 static void nb_0600(uint8_t is2p)
 {
-    TXT(NBW(0x1f5)) = (uint8_t)((A.ram_txt[7] & 7) + 0x30);
-    nb_dma(0x1fa + ((A.ram_txt[7] & 0x30) >> 4) * 0x18, NBW(0x1f8), 12, true);
-    nb_dma(0x264 + ((A.ram_txt[7] & 0x80) >> 7) * 0x18, NBW(0x262), 12, true);
-    nb_dma(0x296 + ((A.ram_txt[7] & 0x40) >> 6) * 0x18, NBW(0x294), 12, true);
-    TXT(NBW(0x2c6)) = (uint8_t)(((A.ram_txt[0xf] & 0xf0) >> 4) + 0x30);
-    TXT(NBW(0x2c9)) = (uint8_t)((A.ram_txt[0xf] & 0x0f) + 0x30);
-    TXT(NBW(0x2cc)) = (uint8_t)(((A.ram_txt[0x10] & 0xf0) >> 4) + 0x30);
-    TXT(NBW(0x2cf)) = (uint8_t)((A.ram_txt[0x10] & 0x0f) + 0x30);
+    TXT(NBW(0x1f5)) = (uint8_t)((A.v.ram_txt[7] & 7) + 0x30);
+    nb_dma(0x1fa + ((A.v.ram_txt[7] & 0x30) >> 4) * 0x18, NBW(0x1f8), 12, true);
+    nb_dma(0x264 + ((A.v.ram_txt[7] & 0x80) >> 7) * 0x18, NBW(0x262), 12, true);
+    nb_dma(0x296 + ((A.v.ram_txt[7] & 0x40) >> 6) * 0x18, NBW(0x294), 12, true);
+    TXT(NBW(0x2c6)) = (uint8_t)(((A.v.ram_txt[0xf] & 0xf0) >> 4) + 0x30);
+    TXT(NBW(0x2c9)) = (uint8_t)((A.v.ram_txt[0xf] & 0x0f) + 0x30);
+    TXT(NBW(0x2cc)) = (uint8_t)(((A.v.ram_txt[0x10] & 0xf0) >> 4) + 0x30);
+    TXT(NBW(0x2cf)) = (uint8_t)((A.v.ram_txt[0x10] & 0x0f) + 0x30);
     int dst = NBW(0x2d2);
-    TXT(dst) = (uint8_t)(((A.ram_txt[0x11] & 0xf0) >> 4) + 0x30);
-    TXT(dst + 1) = (uint8_t)((A.ram_txt[0x11] & 0x0f) + 0x30);
+    TXT(dst) = (uint8_t)(((A.v.ram_txt[0x11] & 0xf0) >> 4) + 0x30);
+    TXT(dst + 1) = (uint8_t)((A.v.ram_txt[0x11] & 0x0f) + 0x30);
     nb_dma(0x2d8 + is2p * 0x18, NBW(0x2d6), 12, true);
     dst = NBW(0x308);
-    for (int f = 0; f <= 4; f++) nb_dma(0x310 + ((A.ram_txt[4] >> (4 - f)) & 1) * 6, dst + f * 0x20, 3, true);
+    for (int f = 0; f <= 4; f++) nb_dma(0x310 + ((A.v.ram_txt[4] >> (4 - f)) & 1) * 6, dst + f * 0x20, 3, true);
     dst = NBW(0x30a);
-    for (int f = 0; f <= 6; f++) nb_dma(0x310 + ((A.ram_txt[2 + is2p] >> (6 - f)) & 1) * 6, dst + f * 0x20, 3, true);
+    for (int f = 0; f <= 6; f++) nb_dma(0x310 + ((A.v.ram_txt[2 + is2p] >> (6 - f)) & 1) * 6, dst + f * 0x20, 3, true);
     dst = NBW(0x30c);
-    for (int f = 0; f <= 7; f++) nb_dma(0x310 + ((A.ram_txt[5] >> (7 - f)) & 1) * 6, dst + f * 0x20, 3, true);
+    for (int f = 0; f <= 7; f++) nb_dma(0x310 + ((A.v.ram_txt[5] >> (7 - f)) & 1) * 6, dst + f * 0x20, 3, true);
     dst = NBW(0x30e);
-    for (int f = 0; f <= 7; f++) nb_dma(0x310 + ((A.ram_txt[6] >> (7 - f)) & 1) * 6, dst + f * 0x20, 3, true);
+    for (int f = 0; f <= 7; f++) nb_dma(0x310 + ((A.v.ram_txt[6] >> (7 - f)) & 1) * 6, dst + f * 0x20, 3, true);
 }
 
 static void nb_0e00(uint8_t command)
@@ -372,9 +403,9 @@ static void nb_0e00(uint8_t command)
 
 static void nb_exec(void)
 {
-    A.scroll_fg_x = (uint16_t)(A.ram_txt[0xd] | (A.ram_txt[0xe] << 8));
-    A.scroll_fg_y = (uint16_t)(A.ram_txt[0xb] | (A.ram_txt[0xc] << 8));
-    const uint16_t command = (uint16_t)((A.ram_txt[0] << 8) | A.ram_txt[1]);
+    A.v.scroll_fg_x = (uint16_t)(A.v.ram_txt[0xd] | (A.v.ram_txt[0xe] << 8));
+    A.v.scroll_fg_y = (uint16_t)(A.v.ram_txt[0xb] | (A.v.ram_txt[0xc] << 8));
+    const uint16_t command = (uint16_t)((A.v.ram_txt[0] << 8) | A.v.ram_txt[1]);
     switch (command & 0xff00) {
     case 0x0000: nb_insert_coin(); nb_credit(); break;
     case 0x0200: nb_0200((uint8_t)(command & 0x87)); break;
@@ -388,16 +419,12 @@ static void nb_exec(void)
 // ---------------------------------------------------------------------------
 // Sound
 
-static uint8_t sound_read(void *u, uint16_t a) { (void)u; return A.sound_mem[a]; }
+static uint8_t sound_read(void *u, uint16_t a) { (void)u; return a < SND_RAM ? A.sound_rom[a] : A.sound_ram[a - SND_RAM]; }
 static void sound_write(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
-#if ARC_VARIANT >= 2
-    if (a <= 0xbfff) return;
-#else
-    if (a <= 0xf7ff) return;
-#endif
-    A.sound_mem[a] = v;
+    if (a < SND_RAM) return;
+    A.sound_ram[a - SND_RAM] = v;
 }
 
 static uint8_t sound_in(void *u, uint16_t p)
@@ -443,15 +470,36 @@ static void sound_cycles(void *u, int c)
 // Video: the 512-wide work area's region (OX, OY) to (OX + RW, OY + RH)
 // built straight in the picture (turned round for the vertical ones)
 
+// drawn from *R, the picture's rows [band0, band1) (ARC_SMALL: into band_buf)
+static const video *R;
+static int band0, band1, X0, X1, Y0, Y1;   // (the work area's part of them)
+static uint16_t *band_buf;
+
 static inline uint16_t *px_at(int x, int y)
 {
     x -= OX;
     y -= OY;
     if (x < 0 || x >= RW || y < 0 || y >= RH) return NULL;
 #if defined(ROTATED)
-    return arc_fb_row(&A.fb, RW - 1 - x) + y;
+    const int row = RW - 1 - x, col = y;
 #else
-    return arc_fb_row(&A.fb, y) + x;
+    const int row = y, col = x;
+#endif
+    if (row < band0 || row >= band1) return NULL;
+#if ARC_SMALL
+    return band_buf + (row - band0) * W + col;
+#else
+    return arc_fb_row(&A.fb, row) + col;
+#endif
+}
+
+static void set_band(int y0, int y1)
+{
+    band0 = y0, band1 = y1;
+#if defined(ROTATED)
+    X0 = OX + RW - y1, X1 = OX + RW - y0, Y0 = OY, Y1 = OY + RH;
+#else
+    X0 = OX, X1 = OX + RW, Y0 = OY + y0, Y1 = OY + y1;
 #endif
 }
 
@@ -483,8 +531,8 @@ static int text_px(int X, int Y, bool *under)
     uint8_t attr = 0;
     int code = 0, color = 0;
     if (!(NB1414 && pos < 0x12)) {
-        attr = A.ram_txt[(attr_base + pos) & 0xfff];
-        code = A.ram_txt[pos & 0xfff] | ((attr & 3) << 8);
+        attr = R->ram_txt[(attr_base + pos) & 0xfff];
+        code = R->ram_txt[pos & 0xfff] | ((attr & 3) << 8);
         color = (attr >> 4) & 0xf;
     }
     const unsigned p = arc_gfx_px(&kCharL, A.chars, 0x8000, code & 0x3ff, ((X - hs) & 511) & 7, Y & 7);
@@ -504,7 +552,7 @@ static int tile_px(const uint16_t *ram, const uint8_t *gfx, size_t len, int base
 static void draw_sprites(int priority)
 {
     for (int f = SPRITE_COUNT - 1; f >= 0; f--) {
-        const uint16_t *s = &A.sprite_buffer[f * 4];
+        const uint16_t *s = &R->sprite_buffer[f * 4];
         if (((s[0] >> 12) & 3) != priority) continue;
         const int code = s[1] & 0xfff;
         const bool fx = s[1] & 0x2000, fy = s[1] & 0x1000;
@@ -517,96 +565,166 @@ static void draw_sprites(int priority)
                 const int dx = sx + (fx ? 15 - px : px);
                 if (dx < 0 || dx >= 512) continue;
                 const unsigned raw = arc_gfx_px(&kSprL, A.sprites, SPRITE_SIZE, code, px, py);
-                const unsigned idx = A.ram_clut[clut * 16 + raw] & 0xf;
+                const unsigned idx = R->ram_clut[clut * 16 + raw] & 0xf;
                 if (idx == 15) continue;
                 uint16_t *d = px_at(dx, dy);
-                if (d) *d = A.palette[(0x200 + (color << 4) + idx) % 0x801];
+                if (d) *d = R->palette[(0x200 + (color << 4) + idx) % 0x801];
             }
         }
     }
 }
 
-static void render_frame(void)
+static void render_area(void)
 {
-#if NB1414
-    A.scroll_fg_x = (uint16_t)(A.ram_txt[0xd] | (A.ram_txt[0xe] << 8));
-    A.scroll_fg_y = (uint16_t)(A.ram_txt[0xb] | (A.ram_txt[0xc] << 8));
-#endif
-    const bool text_on = (A.video_reg & 0x100) != 0;
+    const bool text_on = (R->video_reg & 0x100) != 0;
     // black, the text below, the background, the foreground (with the
     // sprites between)
-    for (int Y = OY; Y < OY + RH; Y++)
-        for (int X = OX; X < OX + RW; X++) {
-            uint16_t c = A.palette[0] & 0, *d = px_at(X, Y);
+    for (int Y = Y0; Y < Y1; Y++)
+        for (int X = X0; X < X1; X++) {
+            uint16_t c = R->palette[0] & 0, *d = px_at(X, Y);
             bool under;
             int t;
-            if (text_on && (t = text_px(X, Y, &under)) >= 0 && under) c = A.palette[t];
-            if ((A.video_reg & 0x800) && Y < 256) {
-                const int b = tile_px(A.ram_bg, A.bg, 0x20000, 0x600, 0x3ff, (X + A.scroll_bg_x) & 1023, (Y + A.scroll_bg_y) & 511);
-                if (b >= 0) c = A.palette[b];
+            if (text_on && (t = text_px(X, Y, &under)) >= 0 && under) c = R->palette[t];
+            if ((R->video_reg & 0x800) && Y < 256) {
+                const int b = tile_px(R->ram_bg, A.bg, 0x20000, 0x600, 0x3ff, (X + R->scroll_bg_x) & 1023, (Y + R->scroll_bg_y) & 511);
+                if (b >= 0) c = R->palette[b];
             }
             *d = c;
         }
-    if (A.video_reg & 0x200) draw_sprites(2);
-    if (A.video_reg & 0x400)
-        for (int Y = OY; Y < OY + RH && Y < 256; Y++)
-            for (int X = OX; X < OX + RW; X++) {
-                const int f = tile_px(A.ram_fg, A.fg, 0x20000, 0x400, 0x7ff, (X + (A.scroll_fg_x & 0x3ff)) & 1023,
-                                      (Y + (A.scroll_fg_y & 0x3ff)) & 511);
-                if (f >= 0) *px_at(X, Y) = A.palette[f];
+    if (R->video_reg & 0x200) draw_sprites(2);
+    if (R->video_reg & 0x400)
+        for (int Y = Y0; Y < Y1 && Y < 256; Y++)
+            for (int X = X0; X < X1; X++) {
+                const int f = tile_px(R->ram_fg, A.fg, 0x20000, 0x400, 0x7ff, (X + (R->scroll_fg_x & 0x3ff)) & 1023,
+                                      (Y + (R->scroll_fg_y & 0x3ff)) & 511);
+                if (f >= 0) *px_at(X, Y) = R->palette[f];
             }
-    if (A.video_reg & 0x200) draw_sprites(1);
+    if (R->video_reg & 0x200) draw_sprites(1);
     if (text_on)
-        for (int Y = OY; Y < OY + RH; Y++)
-            for (int X = OX; X < OX + RW; X++) {
+        for (int Y = Y0; Y < Y1; Y++)
+            for (int X = X0; X < X1; X++) {
                 bool under;
                 const int t = text_px(X, Y, &under);
-                if (t >= 0 && !under) *px_at(X, Y) = A.palette[t];
+                if (t >= 0 && !under) *px_at(X, Y) = R->palette[t];
             }
-    if (A.video_reg & 0x200) draw_sprites(0);
-    A.frame_counter++;
-    memcpy(A.sprite_buffer, A.ram_sprites, sizeof A.sprite_buffer);
+    if (R->video_reg & 0x200) draw_sprites(0);
 }
 
-static const uint16_t *frame_row(int y) { return arc_fb_row(&A.fb, y); }
-
-bool arc_init(void)
+#if ARC_SMALL
+static void band_render(int y0, int y1, uint16_t *rows)
 {
-    if (!(A_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&A.fb, W, H)) return false;
-    arc_frame_row_hook = frame_row;
-    // the program: words from byte pairs
+    R = &A.shown;
+    band_buf = rows;
+    set_band(y0, y1);
+    render_area();
+}
+static const uint16_t *frame_row(int y) { return arc_lazy_row(&A.lazy, y); }
+#else
+static const uint16_t *frame_row(int y) { return arc_fb_row(&A.fb, y); }
+#endif
+
+static void render_frame(void)
+{
+#if NB1414
+    A.v.scroll_fg_x = (uint16_t)(A.v.ram_txt[0xd] | (A.v.ram_txt[0xe] << 8));
+    A.v.scroll_fg_y = (uint16_t)(A.v.ram_txt[0xb] | (A.v.ram_txt[0xc] << 8));
+#endif
+#if ARC_SMALL
+    A.shown = A.v;                      // drawn from as it is shown
+    arc_lazy_frame(&A.lazy);
+#else
+    R = &A.v;
+    set_band(0, H);
+    render_area();
+#endif
+    A.frame_counter++;
+    memcpy(A.v.sprite_buffer, A.ram_sprites, sizeof A.v.sprite_buffer);
+}
+
+// The program (0x60000 bytes): words from byte pairs, a blob, written forward
+// a pair of ROMs at a time: the one of the pair read first kept (64 KB), the
+// other streamed in beside it (the CYD's heap: no image of it all)
+static struct { arc_blob *b; const uint8_t *first; uint32_t word, size; int lane_first; uint8_t out[512]; } pg;
+static void prog_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    (void)u;
+    while (n) {                         // byte k of the second ROM, and of the first
+        const uint32_t k = off, at = (pg.word + k) * 2;
+        uint32_t m = n < sizeof pg.out / 2 ? n : (uint32_t)sizeof pg.out / 2;
+        if (at + m * 2 > 0x60000) m = at < 0x60000 ? (0x60000 - at) / 2 : 0;
+        if (!m) return;
+        for (uint32_t i = 0; i < m; i++) {
+            const uint8_t a = pg.first && k + i < pg.size ? pg.first[k + i] : 0, c = p[i];
+            // lane 1: the high byte (the even address)
+            pg.out[i * 2 + (pg.lane_first ? 0 : 1)] = a;
+            pg.out[i * 2 + (pg.lane_first ? 1 : 0)] = c;
+        }
+#if ARC_VARIANT == 3
+        // the protection checks patched out (as dsp-cpp)
+        static const struct { uint32_t a; uint8_t v; } kPatch[] = {{0x1d6, 0x00}, {0x1d7, 0x01}, {0x488, 0x4e}, {0x489, 0x71}};
+        for (int q = 0; q < 4; q++)
+            if (kPatch[q].a >= at && kPatch[q].a < at + m * 2) pg.out[kPatch[q].a - at] = kPatch[q].v;
+#endif
+        arc_blob_write(pg.b, at, pg.out, m * 2);
+        off += m;
+        p += m;
+        n -= m;
+    }
+}
+
+static bool program(void)
+{
     const int n = (int)(sizeof kProg / sizeof kProg[0]);
     uint32_t key = 0x60000;
     for (int i = 0; i < n; i++) key = key * 31 + kProg[i].crc + kProg[i].p;
     arc_blob b;
     if (arc_blob_begin(&b, "program", 0x60000, key)) {
-        uint8_t *img = (uint8_t *)calloc(1, 0x60000), *buf = (uint8_t *)malloc(0x10000);
-        if (!img || !buf) return false;
-        for (int i = 0; i < n; i++) {
-            const arc_rom one = { kProg[i].name, kProg[i].size, 0, kProg[i].crc };
-            if (!arc_load(&one, 1, buf, one.size)) return false;
-            const uint32_t word = kProg[i].p >> 1, lane = kProg[i].p & 1;
-            for (uint32_t k = 0; k < kProg[i].size && (word + k) * 2 + 1 < 0x60000; k++)
-                img[(word + k) * 2 + (lane ? 0 : 1)] = buf[k];
+        // the pairs in the order of their words (each the same word, the two lanes)
+        int order[8];
+        for (int i = 0; i < n; i++) order[i] = i;
+        for (int i = 1; i < n; i++)
+            for (int j = i; j > 0 && (kProg[order[j]].p >> 1) < (kProg[order[j - 1]].p >> 1); j--) {
+                const int t = order[j];
+                order[j] = order[j - 1];
+                order[j - 1] = t;
+            }
+        uint8_t *first = (uint8_t *)malloc(0x10000);
+        if (!first) b.err = true;
+        pg.b = &b;
+        for (int i = 0; i + 1 < n && !b.err; i += 2) {
+            const word_rom *x = &kProg[order[i]], *y = &kProg[order[i + 1]];
+            const arc_rom one = { x->name, x->size, 0, x->crc };
+            if ((x->p >> 1) != (y->p >> 1) || x->size != y->size || x->size > 0x10000 || !arc_load(&one, 1, first, x->size)) {
+                b.err = true;
+                break;
+            }
+            pg.first = first, pg.word = x->p >> 1, pg.size = x->size, pg.lane_first = (int)(x->p & 1);
+            if (!romfs_stream(arc_game.sets, y->name, y->crc, y->size, prog_sink, NULL)) b.err = true;
         }
-#if ARC_VARIANT == 3
-        // the protection checks patched out (as dsp-cpp)
-        img[0x1d6] = 0x00;
-        img[0x1d7] = 0x01;
-        img[0x488] = 0x4e;
-        img[0x489] = 0x71;
-#endif
-        arc_blob_write(&b, 0, img, 0x60000);
-        free(img);
-        free(buf);
+        free(first);
     }
-    if (!(A.rom = arc_blob_end(&b)) || !ARC_LOAD(kSound, A.sound_mem, 0x10000) ||
+    return (A.rom = arc_blob_done(&b, "program")) != NULL;
+}
+
+bool arc_init(void)
+{
+    if (!(A_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
+    if (!program()) return false;
+    if (!(A.sound_rom = ARC_ROM_BLOB("sound", kSound, 0x10000)) ||
         !(A.chars = ARC_ROM_BLOB("chars", kChars, 0x8000)) || !(A.bg = ARC_ROM_BLOB("bg", kBg, 0x20000)) ||
         !(A.fg = ARC_ROM_BLOB("fg", kFg, 0x20000)) || !(A.sprites = ARC_ROM_BLOB("sprites", kSprites, SPRITE_SIZE)))
         return false;
+    memcpy(A.sound_ram, A.sound_rom + SND_RAM, sizeof A.sound_ram);   // (as the image was: the ROM there)
 #if NB1414
-    if (!ARC_LOAD(kNb, A.nb_rom, 0x4000)) return false;
+    if (!(A.nb_rom = ARC_ROM_BLOB("nb1414", kNb, 0x4000))) return false;
 #endif
+    // the picture last (the program's buffer gone by then: the CYD's heap)
+#if ARC_SMALL
+    if (!arc_lazy_init(&A.lazy, W, H, 16, band_render)) return false;
+#else
+    if (!arc_fb_init(&A.fb, W, H)) return false;
+#endif
+    arc_frame_row_hook = frame_row;
     A.sound.read = sound_read;
     A.sound.write = sound_write;
     A.sound.in = sound_in;
@@ -629,9 +747,9 @@ void arc_reset(void)
     ym3812d_reset(&A.ym);
     A.dac0 = A.dac1 = 0;
     A.frame_counter = 0;
-    A.scroll_fg_x = A.scroll_fg_y = A.scroll_bg_x = A.scroll_bg_y = 0;
+    A.v.scroll_fg_x = A.v.scroll_fg_y = A.v.scroll_bg_x = A.v.scroll_bg_y = 0;
     A.soundlatch = 0;
-    A.video_reg = 0;
+    A.v.video_reg = 0;
     A.in0 = A.in1 = 0xffff;
 }
 
@@ -651,7 +769,11 @@ int arc_run_frame(const int16_t **audio)
     return A.naudio;
 }
 
+#if ARC_SMALL
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
+#else
 const uint16_t *arc_frame(void) { return arc_fb_whole(&A.fb); }
+#endif
 
 void arc_input(const arc_in *in)
 {

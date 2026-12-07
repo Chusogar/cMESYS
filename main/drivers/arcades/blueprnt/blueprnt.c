@@ -75,12 +75,15 @@ static const int kY16[16] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 1
 static struct state {
     zd_z80 main, sound;
     ay8910 ay0, ay1;
-    uint8_t rom[0x8000], ram[0x800], video_ram[0x400], color_ram[0x400], scroll_ram[0x100], sprite_ram[0x100];
-    uint8_t sound_rom[0x4000], sound_ram[0x400];
-    uint8_t *chars, *sprites;
+    const uint8_t *rom, *sound_rom;     // blobs (0xff where no ROM)
+    uint8_t ram[0x800], video_ram[0x400], color_ram[0x400], scroll_ram[0x100], sprite_ram[0x100];
+    uint8_t sound_ram[0x400];
+    const uint8_t *chars, *sprites;     // decoded, blobs (the CYD: in the flash)
     uint16_t palette[0x208];
-    uint16_t screen[256 * 256];
-    uint16_t *fb;
+    // the 256x256 drawn at line 239 (in bands when the heap is in pieces);
+    // the picture is it turned 270 degrees, a row at a time as shown (frame_row)
+    arc_fb screen;
+    bool shown_flip;
     uint8_t in0, in1, dsw_a, dsw_b, sound_latch, dip_latch, gfx_bank;
     bool flip;
     double main_debt, sound_debt;
@@ -208,7 +211,7 @@ static void update_video(void)
     for (int col = 0; col < 32; col++) scroll[col] = P.scroll_ram[(30 - col) & 0xff];
     bool fr;
     for (int y = 0; y < 256; y++)
-        for (int x = 0; x < 256; x++) P.screen[y * 256 + x] = tile_px(x, (y + scroll[x >> 3]) & 255, &fr);
+        for (int x = 0; x < 256; x++) arc_fb_row(&P.screen, y)[x] = tile_px(x, (y + scroll[x >> 3]) & 255, &fr);
     // 8x16 sprites; a sprite's vertical flip is in the previous one's attribute
     bool flip_y = false;
     for (int f = 0; f < 0x40; f++) {
@@ -224,7 +227,7 @@ static void update_video(void)
                 const int x = sx + c;
                 if (x < 0 || x >= 256) continue;
                 const int pen = row[flip_x ? 7 - c : c];
-                if (pen) P.screen[y * 256 + x] = P.palette[0x200 + pen];
+                if (pen) arc_fb_row(&P.screen, y)[x] = P.palette[0x200 + pen];
             }
         }
         flip_y = (s[2] & 0x80) != 0;
@@ -232,33 +235,46 @@ static void update_video(void)
     for (int y = 0; y < 256; y++)
         for (int x = 0; x < 256; x++) {
             const uint16_t p = tile_px(x, (y + scroll[x >> 3]) & 255, &fr);
-            if (fr) P.screen[y * 256 + x] = p;
+            if (fr) arc_fb_row(&P.screen, y)[x] = p;
         }
-    // rows 16..239, flipped for the cocktail's second player, turned 270 degrees
-    for (int oy = 0; oy < H; oy++)
-        for (int ox = 0; ox < W; ox++) {
-            int row = 16 + ox, col = 255 - oy;
-            if (P.flip) {
-                row = 255 - row;
-                col = 255 - col;
-            }
-            P.fb[oy * W + ox] = P.screen[row * 256 + col];
+    P.shown_flip = P.flip;
+}
+
+// rows 16..239, flipped for the cocktail's second player, turned 270 degrees
+static const uint16_t *frame_row(int oy)
+{
+    static uint16_t line[W];
+    for (int ox = 0; ox < W; ox++) {
+        int row = 16 + ox, col = 255 - oy;
+        if (P.shown_flip) {
+            row = 255 - row;
+            col = 255 - col;
         }
+        line[ox] = arc_fb_row(&P.screen, row)[col];
+    }
+    return line;
+}
+
+static const uint8_t *gfx_blob(const char *name, const arc_layout *l, const uint8_t *gfx, uint32_t len, uint32_t key)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(l->total * l->width * l->height), key)) arc_blob_gfx(&b, l, gfx, len, 0);
+    return arc_blob_done(&b, name);
 }
 
 bool arc_init(void)
 {
     if (!(P_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    P.fb = (uint16_t *)calloc(W * H, 2);
-    uint8_t gfx[0x3000];
-    if (!P.fb) return false;
-    memset(P.rom, 0xff, sizeof P.rom);
-    memset(P.sound_rom, 0xff, sizeof P.sound_rom);
-    if (!ARC_LOAD(kMain, P.rom, sizeof P.rom) || !ARC_LOAD(kSound, P.sound_rom, sizeof P.sound_rom)) return false;
+    if (!(P.rom = ARC_ROM_BLOB_FILL("main", kMain, 0x8000, 0xff)) || !(P.sound_rom = ARC_ROM_BLOB_FILL("sound", kSound, 0x4000, 0xff)))
+        return false;
+    uint8_t *gfx = (uint8_t *)malloc(0x3000);          // (not on the stack: the CYD's is 6 KB)
     arc_layout cl = { 8, 8, 0x200, 2, 64, false, false, false, {0x1000 * 8, 0}, kX8, kY16 };
-    if (!ARC_LOAD(kChars, gfx, 0x2000) || !(P.chars = arc_gfx_decode(&cl, gfx, 0x2000))) return false;
     arc_layout sl = { 8, 16, 0x100, 3, 128, false, false, false, {0x2000 * 8, 0x1000 * 8, 0}, kX8, kY16 };
-    if (!ARC_LOAD(kSprites, gfx, 0x3000) || !(P.sprites = arc_gfx_decode(&sl, gfx, 0x3000))) return false;
+    const bool ok = gfx && ARC_LOAD(kChars, gfx, 0x2000) && (P.chars = gfx_blob("chars", &cl, gfx, 0x2000, ARC_ROM_KEY(kChars, 1))) &&
+                    ARC_LOAD(kSprites, gfx, 0x3000) && (P.sprites = gfx_blob("sprites", &sl, gfx, 0x3000, ARC_ROM_KEY(kSprites, 2)));
+    free(gfx);
+    if (!ok || !arc_fb_init(&P.screen, 256, 256)) return false;
+    arc_frame_row_hook = frame_row;
     // MAME's blueprnt_palette: the characters combine two 3-bit fields of the
     // colour code selected by the pen bits, the sprites are the eight colours;
     // bit 3 dims
@@ -329,7 +345,7 @@ int arc_run_frame(const int16_t **audio)
     return P.naudio;
 }
 
-const uint16_t *arc_frame(void) { return P.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 static uint8_t pad(unsigned b, bool coin)
 {

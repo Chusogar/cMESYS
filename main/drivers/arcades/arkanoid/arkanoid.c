@@ -42,10 +42,12 @@ static struct {
     zd_z80 cpu;
     t68705d mcu;
     ay8910 ay;
-    uint8_t *mem;                   // (the big buffers on the heap: PSRAM where there is one)
-    uint8_t *tiles;
+    // the ROMs and the decoded tiles are blobs (the CYD: in the flash), the
+    // picture an arc_fb (in bands when the heap is in pieces)
+    const uint8_t *rom, *tiles;
+    uint8_t ram[0x800], vram[0x2000];   // c000-c7ff, e000-ffff
     uint16_t palette[0x200];
-    uint16_t *fb;
+    arc_fb fb;
     uint8_t in0, in1, dswa, palette_bank, gfx_bank, paddle_select, paddle_x[2];
     int64_t audio_acc;
     int16_t audio[1024];
@@ -64,8 +66,9 @@ static uint8_t ay_read(void)
 static uint8_t rd(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0xbfff || (a >= 0xe000 && a <= 0xefff)) return A.mem[a];
-    if (a >= 0xc000 && a <= 0xcfff) return A.mem[0xc000 + (a & 0x7ff)];
+    if (a <= 0xbfff) return A.rom[a];
+    if (a >= 0xe000 && a <= 0xefff) return A.vram[a - 0xe000];
+    if (a >= 0xc000 && a <= 0xcfff) return A.ram[a & 0x7ff];
     if (a >= 0xd000 && a <= 0xdfff) {
         const uint8_t off = (uint8_t)(a & 0x1f);
         if (off == 1 || off == 3 || off == 5 || off == 7) return ay_read();
@@ -82,7 +85,7 @@ static void wr(void *u, uint16_t a, uint8_t v)
     (void)u;
     if (a <= 0xbfff) return;
     if (a >= 0xc000 && a <= 0xcfff) {
-        A.mem[0xc000 + (a & 0x7ff)] = v;
+        A.ram[a & 0x7ff] = v;
     } else if (a >= 0xd000 && a <= 0xdfff) {
         const uint8_t off = (uint8_t)(a & 0x1f);
         if (off == 0 || off == 2 || off == 4 || off == 6) ay8910_address_w(&A.ay, v);
@@ -96,7 +99,7 @@ static void wr(void *u, uint16_t a, uint8_t v)
             t68705d_write(&A.mcu, v);
         }
     } else if (a >= 0xe000) {
-        A.mem[a] = v;
+        A.vram[a - 0xe000] = v;
     }
 }
 
@@ -108,22 +111,22 @@ static void update_video(void)
     // the tiles, opaque (the picture skips the layer's first 16 columns)
     for (int f = 0; f < 0x400; f++) {
         const int x = 31 - (f >> 5), y = f & 0x1f;
-        const uint8_t at = A.mem[0xe000 + f * 2];
+        const uint8_t at = A.vram[0x000 + f * 2];
         const int color = (((at & 0xf8) >> 3) + A.palette_bank) << 3;
-        const int nchar = A.mem[0xe001 + f * 2] + ((at & 7) << 8) + 2048 * A.gfx_bank;
+        const int nchar = A.vram[0x001 + f * 2] + ((at & 7) << 8) + 2048 * A.gfx_bank;
         const uint8_t *g = A.tiles + (nchar & 0xfff) * 64;
         for (int r = 0; r < 8; r++)
             for (int c = 0; c < 8; c++) {
                 const int px = x * 8 + c - 16;
                 if (px < 0 || px >= W) continue;
-                A.fb[(y * 8 + r) * W + px] = A.palette[(color + g[r * 8 + c]) & 0x1ff];
+                arc_fb_row(&A.fb, y * 8 + r)[px] = A.palette[(color + g[r * 8 + c]) & 0x1ff];
             }
     }
     for (int f = 0; f < 16; f++) {
-        const uint8_t at = A.mem[0xe802 + f * 4];
-        const int nchar = A.mem[0xe803 + f * 4] + ((at & 3) << 8) + 1024 * A.gfx_bank;
+        const uint8_t at = A.vram[0x802 + f * 4];
+        const int nchar = A.vram[0x803 + f * 4] + ((at & 3) << 8) + 1024 * A.gfx_bank;
         const int color = (((at & 0xf8) >> 3) + A.palette_bank) << 3;
-        const int x = A.mem[0xe801 + f * 4], y = A.mem[0xe800 + f * 4];
+        const int x = A.vram[0x801 + f * 4], y = A.vram[0x800 + f * 4];
         for (int half = 0; half < 2; half++) {
             const uint8_t *g = A.tiles + ((2 * nchar + half) & 0xfff) * 64;
             const int dx = half ? x : x + 8;
@@ -134,28 +137,34 @@ static void update_video(void)
                     const int px = dx + c;
                     if (px >= 256 || px - 16 < 0 || px - 16 >= W) continue;
                     const uint8_t pix = g[r * 8 + c];
-                    if (pix) A.fb[py * W + px - 16] = A.palette[(color + pix) & 0x1ff];
+                    if (pix) arc_fb_row(&A.fb, py)[px - 16] = A.palette[(color + pix) & 0x1ff];
                 }
             }
         }
     }
 }
 
+static const uint16_t *frame_row(int y) { return arc_fb_row(&A.fb, y); }
+
 bool arc_init(void)
 {
-    uint8_t *gfx = (uint8_t *)calloc(1, 0x18000);
-    uint8_t prom[0x600];
-    A.mem = (uint8_t *)calloc(1, 0x10000);
-    A.fb = (uint16_t *)calloc(W * H, 2);
-    if (!gfx || !A.mem || !A.fb) return false;
+    static uint8_t prom[0x600];         // (not on the stack: the CYD's is 6 KB)
     t68705d_init(&A.mcu, T68705_ARKANOID);
-    if (!ARC_LOAD(kMain, A.mem, 0x10000) || !ARC_LOAD(kMcu, A.mcu.mem, 0x800) || !ARC_LOAD(kTiles, gfx, 0x18000) ||
-        !ARC_LOAD(kProms, prom, sizeof prom))
-        return false;
+    const uint8_t *img = ARC_ROM_BLOB("main", kMain, 0x10000);
+    if (!img || !ARC_LOAD(kMcu, A.mcu.mem, 0x800) || !ARC_LOAD(kProms, prom, sizeof prom)) return false;
+    A.rom = img;
+    memcpy(A.ram, img + 0xc000, sizeof A.ram);          // (the image's RAM parts)
+    memcpy(A.vram, img + 0xe000, sizeof A.vram);
+    // the tiles decoded from their ROMs (a blob, dropped after)
     arc_layout l = { 8, 8, 0x1000, 3, 64, false, true, false, {2 * 4096 * 64, 4096 * 64, 0}, kX8, kY8 };
-    A.tiles = arc_gfx_decode(&l, gfx, 0x18000);
-    free(gfx);
-    if (!A.tiles) return false;
+    const uint8_t *raw = ARC_ROM_BLOB("tiles.raw", kTiles, 0x18000);
+    if (!raw) return false;
+    arc_blob b;
+    if (arc_blob_begin(&b, "tiles", 0x1000 * 64, ARC_ROM_KEY(kTiles, 1))) arc_blob_gfx(&b, &l, raw, 0x18000, 0);
+    A.tiles = arc_blob_done(&b, "tiles");
+    arc_blob_free(raw);
+    if (!A.tiles || !arc_fb_init(&A.fb, W, H)) return false;
+    arc_frame_row_hook = frame_row;
     for (int i = 0; i < 0x200; i++) {
         const uint8_t r = prom[i] & 15, g = prom[i + 0x200] & 15, b = prom[i + 0x400] & 15;
         A.palette[i] = arc_rgb565((uint32_t)(r | r << 4) << 16 | (uint32_t)(g | g << 4) << 8 | (uint32_t)(b | b << 4));
@@ -183,7 +192,7 @@ void arc_reset(void)
     A.palette_bank = A.gfx_bank = A.paddle_select = 0;
     A.paddle_x[0] = A.paddle_x[1] = 0x7f;
     A.audio_acc = 0;
-    memset(A.fb, 0, W * H * 2);
+    for (int y = 0; y < H; y++) memset(arc_fb_row(&A.fb, y), 0, W * 2);
 }
 
 int arc_run_frame(const int16_t **audio)
@@ -206,7 +215,7 @@ int arc_run_frame(const int16_t **audio)
     return A.naudio;
 }
 
-const uint16_t *arc_frame(void) { return A.fb; }
+const uint16_t *arc_frame(void) { return arc_fb_whole(&A.fb); }
 
 void arc_input(const arc_in *in)
 {
