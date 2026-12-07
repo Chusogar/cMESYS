@@ -250,14 +250,29 @@ static void pia_cb1(pia_t *p, bool s)
 
 // ---------------------------------------------------------------------------
 
+#if ARC_SMALL
+typedef uint8_t PIX;
+#else
+typedef uint16_t PIX;
+#endif
+
 static struct state {
     m6809d main;
     hd63701 snd;
     pia_t pia0, pia1, pia2;
-    uint8_t mem[0x10000], snd_mem[0x10000], rom_bank[16][0x1000], nvram[0x400], palette[16];
+    // the ROMs as dsp-cpp's flat image, a blob (the CYD: in the flash): d000-ffff
+    // its first 12 KB, the banks the 4 KB after; the RAM (0000-bfff) here
+    const uint8_t *flat;
+    uint8_t mem[0xc000], snd_ram[0x100], snd_rom[0x1000], nvram[0x400], palette[16];
     uint16_t pal_lookup[256];
-    uint16_t *fb;                       // the visible 292x240 (Colony 7: turned)
-    uint16_t late[8][VIS_W];            // lines 239-246: drawn after the frame is shown, so in the next
+#if ARC_SMALL
+    // the CYD: the palette entries (BBGGGRRR) of the visible 292x240, a byte a
+    // pixel, made RGB565 a row at a time as it is shown (frame_row)
+    uint8_t *pix8;
+#else
+    arc_fb fb;                          // the visible 292x240 (Colony 7: turned)
+#endif
+    PIX late[8][VIS_W];                 // lines 239-246: drawn after the frame is shown, so in the next
     uint8_t ram_bank, sound_latch, dsw_a, in0, in1, in2, in3, blit[8];
     int scanline, cmos_burst, auto_advance;
     bool ram_rom, player_select, advance, service;
@@ -303,13 +318,17 @@ static void cmos_w(int i, uint8_t v)
     }
 }
 
+#define NBANKS (BLITTER ? 9 : 8)
+static inline uint8_t MEM(uint16_t a) { return a < 0xc000 ? S.mem[a] : S.flat[a - 0xd000]; }
+static inline uint8_t BANK(int f, uint16_t o) { return f < NBANKS ? S.flat[0x3000 + f * 0x1000 + o] : 0; }
+
 #if !BLITTER
 static uint8_t main_read(void *u, uint16_t a)
 {
     (void)u;
     if (a <= 0xbfff || a >= 0xd000) {
         if (MAYDAY && (a == 0xa190 || a == 0xa191)) return S.mem[a + 3];   // the protection
-        return S.mem[a];
+        return MEM(a);
     }
     if (S.ram_bank == 0) {
         const uint16_t o = a & 0xfff;
@@ -322,7 +341,7 @@ static uint8_t main_read(void *u, uint16_t a)
         }
         return 0xff;
     }
-    return S.rom_bank[S.ram_bank - 1][a & 0xfff];
+    return BANK(S.ram_bank - 1, a & 0xfff);
 }
 
 static void main_write(void *u, uint16_t a, uint8_t v)
@@ -346,8 +365,8 @@ static void main_write(void *u, uint16_t a, uint8_t v)
 static uint8_t main_read(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0x8fff) return S.ram_rom ? S.rom_bank[a >> 12][a & 0xfff] : S.mem[a];
-    if (a <= 0xbfff || a >= 0xd000) return S.mem[a];
+    if (a <= 0x8fff) return S.ram_rom ? BANK(a >> 12, a & 0xfff) : S.mem[a];
+    if (a <= 0xbfff || a >= 0xd000) return MEM(a);
     if (a >= 0xc800 && a <= 0xc8ff) {
         const uint8_t r = a & 0x0f;
         if (r >= 4 && r <= 7) return pia_read(&S.pia0, r);
@@ -425,7 +444,9 @@ static void blitter_w(int reg, uint8_t v)
 static uint8_t sound_read(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0xff || a >= 0xb000) return S.snd_mem[a];
+    if (a <= 0xff) return S.snd_ram[a];
+    if (a >= 0xf000) return S.snd_rom[a - 0xf000];
+    if (a >= 0xb000) return 0;
     if ((a >= 0x400 && a <= 0x403) || (a >= 0x8400 && a <= 0x8403)) return pia_read(&S.pia2, a & 3);
     return 0xff;
 }
@@ -433,7 +454,7 @@ static uint8_t sound_read(void *u, uint16_t a)
 static void sound_write(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
-    if (a <= 0xff) S.snd_mem[a] = v;
+    if (a <= 0xff) S.snd_ram[a] = v;
     else if ((a >= 0x400 && a <= 0x403) || (a >= 0x8400 && a <= 0x8403)) pia_write(&S.pia2, a & 3, v);
 }
 
@@ -447,14 +468,28 @@ static void sound_cycles(void *u, int c)
     }
 }
 
-static inline void put(int x, int y, uint16_t c)
+// PX: a pixel's colour as kept (ARC_SMALL: the palette entry, else RGB565)
+#if ARC_SMALL
+#define PX(v) (v)
+static inline void put(int x, int y, PIX c)
 {
 #if COLONY7
-    S.fb[(VIS_W - 1 - x) * W + y] = c;
+    S.pix8[(VIS_W - 1 - x) * W + y] = c;
 #else
-    S.fb[y * W + x] = c;
+    S.pix8[y * W + x] = c;
 #endif
 }
+#else
+#define PX(v) S.pal_lookup[v]
+static inline void put(int x, int y, PIX c)
+{
+#if COLONY7
+    arc_fb_row(&S.fb, VIS_W - 1 - x)[y] = c;
+#else
+    arc_fb_row(&S.fb, y)[x] = c;
+#endif
+}
+#endif
 
 // a line of the bitmap: two pixels a byte, columns of 256 bytes. The picture
 // is shown at line 239 (dsp-cpp's present_frame), its rows 7-246.
@@ -466,14 +501,14 @@ static void video_line(int line)
     if (line == 247)
         for (int x = 0; x < FB_W; x++) {
             const uint8_t pix = S.mem[line + (x >> 1) * 256];
-            S.fb[x] = S.pal_lookup[S.palette[(x & 1) ? pix & 0x0f : (pix >> 4) & 0x0f]];
+            put(x, 0, PX(S.palette[(x & 1) ? pix & 0x0f : (pix >> 4) & 0x0f]));
         }
 #endif
     if (line < 7 || line >= 7 + VIS_H) return;
     for (int x = 0; x < VIS_W; x++) {
         const int fx = x + XOFF;
         const uint8_t pix = S.mem[line + (fx >> 1) * 256];
-        const uint16_t c = S.pal_lookup[S.palette[(fx & 1) ? pix & 0x0f : (pix >> 4) & 0x0f]];
+        const PIX c = PX(S.palette[(fx & 1) ? pix & 0x0f : (pix >> 4) & 0x0f]);
         if (line >= 239) S.late[line - 239][x] = c;
         else put(x, line - 7, c);
     }
@@ -485,23 +520,34 @@ static void present(void)
         for (int x = 0; x < VIS_W; x++) put(x, 232 + r, S.late[r][x]);
 }
 
+#if ARC_SMALL
+static const uint16_t *frame_row(int y)
+{
+    static uint16_t row[W];
+    for (int x = 0; x < W; x++) row[x] = S.pal_lookup[S.pix8[y * W + x]];
+    return row;
+}
+#else
+static const uint16_t *frame_row(int y) { return arc_fb_row(&S.fb, y); }
+#endif
+
 bool arc_init(void)
 {
-    if (!(S_ = (struct state *)calloc(1, sizeof(struct state))) || !(S.fb = (uint16_t *)calloc(W * H, 2))) return false;
-    uint8_t *flat = (uint8_t *)calloc(1, 0x10000);
-    if (!flat) return false;
-    for (size_t i = 0; i < sizeof kPieces / sizeof kPieces[0]; i++) {
-        const arc_rom r = {kPieces[i].name, kPieces[i].size, kPieces[i].at, 0};
-        if (!arc_load(&r, 1, flat, 0x10000)) return false;
-    }
-    memcpy(S.mem + 0xd000, flat, 0x3000);
-    for (int f = 0; f < (BLITTER ? 9 : 8); f++) memcpy(S.rom_bank[f], flat + 0x3000 + f * 0x1000, 0x1000);
-    free(flat);
+#if ARC_SMALL
+    if (!(S_ = (struct state *)calloc(1, sizeof(struct state))) || !(S.pix8 = (uint8_t *)calloc(W * H, 1))) return false;
+#else
+    if (!(S_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&S.fb, W, H)) return false;
+#endif
+    arc_frame_row_hook = frame_row;
+    enum { NP = sizeof kPieces / sizeof kPieces[0] };
+    arc_rom pieces[NP];
+    for (int i = 0; i < NP; i++) pieces[i] = (arc_rom){kPieces[i].name, kPieces[i].size, kPieces[i].at, 0};
+    if (!(S.flat = arc_rom_blob("flat", pieces, NP, 0x10000))) return false;
     const uint32_t snd_len = 0x10000 - SND_BASE;
-    const arc_rom sr = {kSound, snd_len, SND_BASE, 0};
-    if (!arc_load(&sr, 1, S.snd_mem, 0x10000)) return false;
+    const arc_rom sr = {kSound, snd_len, SND_BASE - 0xf000, 0};
+    if (!arc_load(&sr, 1, S.snd_rom, sizeof S.snd_rom)) return false;
 #ifndef NO_SND_MIRROR
-    if (snd_len == 0x800) memcpy(S.snd_mem + 0xf000, S.snd_mem + 0xf800, 0x800);
+    if (snd_len == 0x800) memcpy(S.snd_rom, S.snd_rom + 0x800, 0x800);
 #endif
     // BBGGGRRR through the resistors (1200, 560, 330 / 560, 330)
     static const float R[3] = {1200.f, 560.f, 330.f}, B[2] = {560.f, 330.f};
@@ -601,7 +647,11 @@ int arc_run_frame(const int16_t **audio)
     return S.naudio;
 }
 
-const uint16_t *arc_frame(void) { return S.fb; }
+#if ARC_SMALL
+const uint16_t *arc_frame(void) { return NULL; }      // (frame_row)
+#else
+const uint16_t *arc_frame(void) { return arc_fb_whole(&S.fb); }
+#endif
 
 void arc_input(const arc_in *in)
 {
