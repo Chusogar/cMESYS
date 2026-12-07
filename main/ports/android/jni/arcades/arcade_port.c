@@ -112,6 +112,12 @@ uint32_t sdl_port_mouse(int *dx, int *dy)
     return 0;
 }
 bool sdl_port_mouse_captured(void) { return false; }
+void sdl_port_pointer_enable(bool on) { (void)on; }
+bool sdl_port_pointer(int *x, int *y, uint32_t *buttons)
+{
+    (void)x, (void)y, (void)buttons;
+    return false;
+}
 bool sdl_port_analog(int *x, int *y)
 {
     if (!analog_on) return false;

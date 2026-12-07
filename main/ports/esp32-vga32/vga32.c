@@ -116,9 +116,12 @@ static void cursor_draw(void)
     cur_on = true;
 }
 
+static volatile bool mouse_raw;         // cyd_mouse_raw(): the game reads the mouse
+
 void vga32_pointer(bool show, int x, int y)
 {
     if (!vga_fb) return;
+    if (mouse_raw) show = false;
     xSemaphoreTake(fb_lock, portMAX_DELAY);
     cursor_hide();
     cur_x = x;
@@ -261,10 +264,27 @@ bool xpt_read_raw(int *ra, int *rb)
     return true;
 }
 
+void cyd_mouse_raw(bool on)
+{
+    mouse_raw = on;
+    if (on) vga32_pointer(false, 0, 0);
+}
+
+bool cyd_mouse(int *x, int *y, unsigned *buttons)
+{
+    int mx, my;
+    if (!ps2_mouse_state(&mx, &my, buttons)) return false;
+    int lx = mx, ly = my;               // the framebuffer's -> the current orientation
+    if (!landscape) lx = VGA_H - 1 - my, ly = mx;
+    *x = lx < 0 ? 0 : lx >= scr_w ? scr_w - 1 : lx;
+    *y = ly < 0 ? 0 : ly >= scr_h ? scr_h - 1 : ly;
+    return true;
+}
+
 bool touch_get(int *x, int *y)
 {
     int mx, my;
-    if (!ps2_mouse_touch(&mx, &my)) return false;
+    if (mouse_raw || !ps2_mouse_touch(&mx, &my)) return false;
     // the framebuffer's (mx, my) -> the current orientation
     int lx = mx, ly = my;
     if (!landscape) lx = VGA_H - 1 - my, ly = mx;

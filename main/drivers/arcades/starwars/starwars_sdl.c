@@ -4,9 +4,9 @@
 //
 //   starwars [esb]          (or --esb / --starwars: the game to start with)
 //
-// The flight yoke: the mouse (a click captures it; left / right button fire,
-// the middle one lets it go), the cursors (as MAME's keys), or Android's
-// yoke on the screen. Z / X / C fire (the yoke's triggers and thumb
+// The flight yoke: the mouse (the crosshair goes where it points; left /
+// right button fire), the cursors (as MAME's keys), or Android's yoke on the
+// screen. Z / X / C fire (the yoke's triggers and thumb
 // buttons), 5 coin, 1 start, F3 reset, F4 the other game.
 #include <stdio.h>
 #include <string.h>
@@ -39,10 +39,10 @@ int main(int argc, char **argv)
     if (!sw_init(game, 0, 0)) sdl_port_rom_error();
     sdl_port_cfg cfg = {sw_title(), SW_W, SW_H, 1, SW_AUDIO_RATE, SW_FPS};
     if (!sdl_port_open(&cfg)) return 1;
-    sdl_port_mouse_enable(true);
+    sdl_port_pointer_enable(true);
 
-    int mx = 0x80 << 4, my = 0x80 << 4;     // the mouse's yoke (12.4)
-    bool f4 = false, was_captured = false;
+    int last_px = -1, last_py = -1;
+    bool mouse_yoke = false, f4 = false;
     bool reset;
     while (sdl_port_poll(&reset)) {
         if (reset) sw_reset();
@@ -68,23 +68,20 @@ int main(int argc, char **argv)
         in.fire2 = (k & SP_B2) != 0;
         in.fire3 = (k & SP_B3) != 0;
         in.x = in.y = 0x80;
-        int dx, dy;
-        uint32_t mb = sdl_port_mouse(&dx, &dy);
-        bool captured = sdl_port_mouse_captured();
-        if (captured) {
-            // the mouse moves the yoke and it stays where it is left
-            mx += dx * 24;
-            my += dy * 24;
-            mx = mx < 0 ? 0 : mx > (255 << 4) ? 255 << 4 : mx;
-            my = my < 0 ? 0 : my > (255 << 4) ? 255 << 4 : my;
-            in.x = (uint8_t)(mx >> 4);
-            in.y = (uint8_t)(my >> 4);
-            if (mb & 1) in.fire1 = true;
-            if (mb & 2) in.fire2 = true;
-        } else if (was_captured) {
-            mx = my = 0x80 << 4;                // let go: back to the centre
+        int px, py;
+        uint32_t mb;
+        if (sdl_port_pointer(&px, &py, &mb)) {
+            // the mouse is the yoke once it moves (or clicks); the cursors take over again
+            if (px != last_px || py != last_py || mb) mouse_yoke = true;
+            last_px = px, last_py = py;
+            if (k & (SP_UP | SP_DOWN | SP_LEFT | SP_RIGHT)) mouse_yoke = false;
+            if (mouse_yoke) {
+                in.x = (uint8_t)clamp255(px * 255 / (SW_W - 1));
+                in.y = (uint8_t)clamp255(py * 255 / (SW_H - 1));
+                if (mb & 1) in.fire1 = true;
+                if (mb & 2) in.fire2 = true;
+            }
         }
-        was_captured = captured;
         int ax, ay;
         if (sdl_port_analog(&ax, &ay)) {
             in.x = (uint8_t)clamp255(ax);
