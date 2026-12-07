@@ -22,6 +22,9 @@
 #define ARC_SMALL 1
 #endif
 #endif
+#ifndef ARC_SMALL
+#define ARC_SMALL 0
+#endif
 
 #ifndef ARC_VARIANT
 #define ARC_VARIANT 0
