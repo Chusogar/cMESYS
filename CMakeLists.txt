@@ -1,7 +1,8 @@
 # Arcade / computer ports for the ESP32 CYD: one machine per firmware.
 #   idf.py -DGAME=indytemp build
 # GAME: indytemp | roadrunn | gauntlet | outrun | snowbros | trackfld | pbobble |
-#       retofinv | robocop | ql | spectrum48 | spectrum128 | plus3 | pentagon | pentagon1024 | scorpion
+#       retofinv | robocop | ql | spectrum48 | spectrum128 | plus3 | pentagon | pentagon1024 | scorpion |
+#       exl100 | exeltel | ... (main/CMakeLists.txt)
 cmake_minimum_required(VERSION 3.16)
 if(NOT DEFINED GAME)
     if(DEFINED ENV{GAME})
@@ -30,8 +31,9 @@ string(REPLACE " " ";" _arc_flash "${_arc_flash}")
 if(BOARD STREQUAL "vga32")
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.vga32")
     set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
-elseif(GAME MATCHES "^(indytemp|roadrunn|gauntlet|outrun|snowbros|trackfld|pbobble|retofinv|robocop|polepos|polepos2|starwars)$")
-    # the arcades with their own ROM loaders: the ROM images in the flash (rom/romimg.c)
+elseif(GAME MATCHES "^(indytemp|roadrunn|gauntlet|outrun|snowbros|trackfld|pbobble|retofinv|robocop|polepos|polepos2|starwars|exl100|exeltel)$")
+    # the arcades with their own ROM loaders (and the Exelvision computers, the
+    # EXELTEL's 64 KB system ROM): the ROM images in the flash (rom/romimg.c)
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.romimg")
     set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
 elseif(GAME IN_LIST _arc_flash)

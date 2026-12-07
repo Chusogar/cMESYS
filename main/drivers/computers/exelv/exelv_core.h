@@ -58,6 +58,9 @@ void exelv_keys_clear(void);
 void exelv_joy(uint8_t bits);
 void exelv_render_row(int y, uint32_t *out);        // EXELV_W dots, 0xRRGGBB
 void exelv_render_row565(int y, uint16_t *out);
+// render_row565's colours in a panel's own format (the CYD's: byte-swapped);
+// set after exelv_init
+void exelv_set_rgb565(uint16_t (*conv)(uint8_t r, uint8_t g, uint8_t b));
 // A cartridge (copied); takes effect at the next reset
 const char *exelv_insert_cart(const uint8_t *data, size_t size);
 void exelv_eject_cart(void);
