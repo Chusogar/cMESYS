@@ -13,14 +13,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// ARC_SMALL: a board with no PSRAM (the CYD: some 250 KB of heap, a 320 x
-// 240 panel). The cores whose picture is larger than the panel draw it there
-// at half size (every other row and column), which is what the panel shows.
-#if !defined(ARC_SMALL) && defined(ESP_PLATFORM)
-#include "sdkconfig.h"
-#if !CONFIG_SPIRAM
+// ARC_SMALL: the boards (a 320 x 240 screen, a few hundred KB of RAM): the
+// CYD (no PSRAM: some 250 KB of heap), the TTGO VGA32 and the RP2040 /
+// RP2350-PiZero (the same heap budget as the CYD; a PSRAM, when there is
+// one, takes the ROM images). The cores whose picture is larger than the screen draw it there
+// at half size (every other row and column), which is what the screen shows.
+#if !defined(ARC_SMALL) && (defined(ESP_PLATFORM) || (defined(PICO_ON_DEVICE) && PICO_ON_DEVICE))
 #define ARC_SMALL 1
-#endif
 #endif
 #ifndef ARC_SMALL
 #define ARC_SMALL 0
