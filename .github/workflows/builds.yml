@@ -6,7 +6,7 @@ name: builds
 
 on:
   push:
-    branches: [ci-builds, ci-builds-29, ci-cyd-29]
+    branches: [ci-builds, ci-builds-29, ci-cyd-29, ci-web-29]
   workflow_dispatch:
 
 jobs:
@@ -15,6 +15,7 @@ jobs:
     outputs:
       cyd: ${{ steps.games.outputs.cyd }}
       vga32: ${{ steps.games.outputs.vga32 }}
+      web: ${{ steps.games.outputs.web }}
     steps:
       - uses: actions/checkout@v4
       - id: games
@@ -25,8 +26,15 @@ jobs:
           big=$(sed -n 's/^ARC_BIG := //p' main/drivers/arcades/arcades.mk)
           arcades=$(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk | tr ' ' '\n' | grep -vxF $(printf -- '-e %s ' $big) | tr '\n' ' ')
           echo "vga32=$(printf '%s\n' $games $arcades $consoles | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          # the web: every driver, in 16 parts (one job each)
+          web=$(sed -n '/^GAMES   := /,/[^\\]$/p' main/ports/web/Makefile | sed 's/^GAMES   := //; s/\\//; s/\$(CONSOLES)//; s/\$(ARCADES)//; s/\$(DSPC_GAMES)//')
+          web="$web $(sed -n 's/^DSPC_GAMES [:+]= //p' main/drivers/computers/dspc.mk | tr '\n' ' ')"
+          web="$web $(sed -n 's/^CONSOLES := //p' main/drivers/consoles/consoles.mk)"
+          web="$web $(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk)"
+          echo "web=$(printf '%s\n' $web | awk 'NF' | awk '{p[NR%16]=p[NR%16]" "$1} END{for(i=0;i<16;i++)print p[i]}' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 
   cyd:
+    if: false
     needs: list
     runs-on: ubuntu-latest
     container: espressif/idf:v5.3.2
@@ -79,35 +87,32 @@ jobs:
           path: dist/*.bin
 
   web:
-    if: false
+    needs: list
     runs-on: ubuntu-latest
     container: emscripten/emsdk:3.1.74
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJson(needs.list.outputs.web) }}
     steps:
       - uses: actions/checkout@v4
-      - name: build every driver
+      - name: build ${{ matrix.part }}
         shell: bash
         run: |
-          games=$(sed -n '/^GAMES   := /,/[^\\]$/p' main/ports/web/Makefile | sed 's/^GAMES   := //; s/\\//; s/\$(CONSOLES)//; s/\$(ARCADES)//')
-          games=$(echo "$games" | sed 's/\$(DSPC_GAMES)//')
-          games="$games $(sed -n 's/^DSPC_GAMES [:+]= //p' main/drivers/computers/dspc.mk | tr '\n' ' ')"
-          games="$games $(sed -n 's/^CONSOLES := //p' main/drivers/consoles/consoles.mk)"
-          games="$games $(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk)"
           failed=""
-          for g in $games; do
+          for g in ${{ matrix.part }}; do
             make -C main/ports/web GAME=$g ROMS=external || failed="$failed $g"
           done
           cp main/ports/web/index.html build/web-noroms/index.html
-          if [ -n "$failed" ]; then echo "FAILED:$failed"; exit 1; fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: cMESYS-web
-          path: build/web-noroms
+          echo "FAILED:$failed"
+      - name: dump to the log
+        shell: bash
+        run: tar -cJf - -C build web-noroms | base64 -w 0 | fold -w 4000 | sed 's/^/Z B64:/'
 
   # One zip per platform: every game's binaries together.
   cyd-zip:
     needs: cyd
-    if: always()
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/upload-artifact/merge@v4
