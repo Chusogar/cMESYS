@@ -89,7 +89,7 @@ static struct state {
 // line are logged (the first change of each, its old value) and swapped back
 // while the bands are drawn. (Past LOG_N changes, the frame's end is drawn.)
 #if ARC_SMALL
-#define LOG_N 4096
+#define LOG_N 2048
 static struct vlog {
     uint16_t at[LOG_N], val[LOG_N];
     uint8_t seen[0x8000 / 8];
@@ -837,10 +837,11 @@ bool arc_init(void)
     if (arc_blob_begin(&b, "program", 0x40000, ARC_ROM_KEY(kHigh, ARC_ROM_KEY(kLow, 0))) &&
         !(arc_blob_load_pair(&b, &kHigh[0], &kLow[0], 0) && arc_blob_load_pair(&b, &kHigh[1], &kLow[1], 0x20000)))
         return false;
-    static uint8_t probe[0x2000];
     // (the C-Chip's own ROMs are not run, but the set needs them, as dsp-cpp)
-    if (!(O.rom = arc_blob_end(&b)) || !(O.sound_rom = ARC_ROM_BLOB("sound", kSound, 0x10000)) ||
-        !ARC_LOAD(kCchipEprom, probe, 0x2000) || !ARC_LOAD(kCchipMcu, probe, 0x1000) ||
+    uint8_t *probe = (uint8_t *)malloc(0x2000);
+    const bool cchip = probe && ARC_LOAD(kCchipEprom, probe, 0x2000) && ARC_LOAD(kCchipMcu, probe, 0x1000);
+    free(probe);
+    if (!cchip || !(O.rom = arc_blob_end(&b)) || !(O.sound_rom = ARC_ROM_BLOB("sound", kSound, 0x10000)) ||
         !(O.tiles = ARC_ROM_BLOB("tiles", kTiles, 0x80000)) || !(O.sprites = ARC_ROM_BLOB("sprites", kSprites, 0x80000)) ||
         !(O.adpcm = ARC_ROM_BLOB("adpcm", kAdpcm, 0x80000)))
         return false;
