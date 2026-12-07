@@ -29,6 +29,9 @@ static int presses[32], np;
 static char *drops[8];
 static int ndrops;
 static bool mouse_on, captured;
+static bool pointer_on, pointer_in;     // sdl_port_pointer_enable(): absolute, no capture
+static int pointer_x, pointer_y;
+static uint32_t pointer_buttons;
 static int mouse_dx, mouse_dy;
 static uint32_t mouse_buttons;
 
@@ -199,6 +202,48 @@ static void set_capture(bool on)
     mouse_buttons = 0;
 }
 
+static bool pointer_event(const SDL_Event *e)
+{
+    switch (e->type) {
+    case SDL_MOUSEMOTION:
+        pointer_x = e->motion.x, pointer_y = e->motion.y, pointer_in = true;
+        return true;
+    case SDL_MOUSEBUTTONDOWN:
+    case SDL_MOUSEBUTTONUP: {
+        const uint32_t bit = e->button.button == SDL_BUTTON_LEFT ? 1u : e->button.button == SDL_BUTTON_RIGHT ? 2u
+                           : e->button.button == SDL_BUTTON_MIDDLE ? 4u : 0u;
+        if (e->type == SDL_MOUSEBUTTONDOWN) pointer_buttons |= bit;
+        else pointer_buttons &= ~bit;
+        pointer_x = e->button.x, pointer_y = e->button.y, pointer_in = true;
+        return true;
+    }
+    case SDL_WINDOWEVENT:
+        if (e->window.event == SDL_WINDOWEVENT_LEAVE || e->window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+            pointer_in = false, pointer_buttons = 0;
+        return false;
+    default:
+        return false;
+    }
+}
+
+void sdl_port_pointer_enable(bool on)
+{
+    pointer_on = on;
+    pointer_in = false;
+    pointer_buttons = 0;
+    SDL_ShowCursor(on ? SDL_DISABLE : SDL_ENABLE);   // (the game draws its own sight)
+}
+
+bool sdl_port_pointer(int *x, int *y, uint32_t *buttons)
+{
+    if (!pointer_on || !pointer_in || pointer_x < 0 || pointer_y < 0 || pointer_x >= cfg.width || pointer_y >= cfg.height)
+        return false;
+    *x = pointer_x;
+    *y = pointer_y;
+    *buttons = pointer_buttons;
+    return true;
+}
+
 static bool mouse_event(const SDL_Event *e)
 {
     switch (e->type) {
@@ -267,6 +312,7 @@ bool sdl_port_poll(bool *reset)
             }
             continue;
         }
+        if (pointer_on && pointer_event(&e)) continue;
         if (mouse_on && mouse_event(&e)) continue;
         if (e.type != SDL_KEYDOWN && e.type != SDL_KEYUP) continue;
         bool dn = e.type == SDL_KEYDOWN;

@@ -56,7 +56,10 @@ static struct state {
     seibu_snd snd;
     const uint8_t *rom, *chars, *sprites, *tiles, *sound, *adpcm;
     uint16_t ram[0x8000], fg_ram[0x400], bg_ram[0x200], pal_ram[0x400], palette[0x400];
-    arc_fb fb;
+    arc_lazy lazy;
+    struct {                            // what the picture reads, as of line 240
+        uint16_t bg[0x200], fg[0x400], palette[0x400], sprites[0x800];
+    } shown;
     uint16_t in0, in1, dsw;
     double main_debt, sound_debt;
     int16_t audio[1024];
@@ -112,18 +115,20 @@ static void cpu_wr(void *u_, uint32_t a, uint16_t v) { (void)u_; write16(a, (uin
 // ---------------------------------------------------------------------------
 // Video: the 256x256 screen's rows 16-239
 
-static void update_video(void)
+// the picture's rows y0 to y1 - 1 (the shown state's)
+static void band_render(int y0, int y1, uint16_t *rows)
 {
-    for (int y = 0; y < H; y++) {       // the background, colours 512-767
+    const uint16_t *pal = C.shown.palette;
+    for (int y = y0; y < y1; y++) {     // the background, colours 512-767
         const int sy = y + 16;
-        uint16_t *out = arc_fb_row(&C.fb, y);
+        uint16_t *out = rows + (size_t)(y - y0) * W;
         for (int x = 0; x < W; x++) {
-            const uint16_t attr = C.bg_ram[(sy >> 4) * 16 + (x >> 4)];
-            out[x] = C.palette[512 + ((attr >> 12) & 0xf) * 16 + arc_gfx_px(&kTileL, C.tiles, 0x80000, attr & 0xfff, x & 15, sy & 15)];
+            const uint16_t attr = C.shown.bg[(sy >> 4) * 16 + (x >> 4)];
+            out[x] = pal[512 + ((attr >> 12) & 0xf) * 16 + arc_gfx_px(&kTileL, C.tiles, 0x80000, attr & 0xfff, x & 15, sy & 15)];
         }
     }
     for (int f = 0x1ff; f >= 0; f--) {  // the sprites, the last first, pen 15 clear
-        const uint16_t *s = &C.ram[0x1c00 + f * 4];
+        const uint16_t *s = &C.shown.sprites[f * 4];
         if (!(s[0] & 0x100)) continue;
         const int code = s[1] & 0xfff, base = 256 + ((s[2] & 0x7800) >> 11) * 16;
         const bool fx = (s[2] & 0x400) != 0;
@@ -133,57 +138,64 @@ static void update_video(void)
         for (int r = 0; r < 16; r++) {
             const int py = sy + r;
             if (py >= 256) break;
-            if (py < 16 || py >= 16 + H) continue;
-            uint16_t *out = arc_fb_row(&C.fb, py - 16);
+            if (py < 16 + y0 || py >= 16 + y1) continue;
+            uint16_t *out = rows + (size_t)(py - 16 - y0) * W;
             for (int c = 0; c < 16; c++) {
                 const int px = sx + c;
                 if (px < 0 || px >= 256) continue;
                 const unsigned pen = arc_gfx_px(&kSprL, C.sprites, 0x80000, code, fx ? 15 - c : c, r);
-                if (pen != 15) out[px] = C.palette[base + pen];
+                if (pen != 15) out[px] = pal[base + pen];
             }
         }
     }
     for (int f = 0; f < 0x400; f++) {   // the text, pen 3 clear
-        const uint16_t attr = C.fg_ram[f];
-        const int base = ((attr >> 10) & 0x3f) * 4, tx = (f & 31) * 8, ty = (f >> 5) * 8;
+        const int tx = (f & 31) * 8, ty = (f >> 5) * 8;
+        if (ty + 8 <= 16 + y0 || ty >= 16 + y1) continue;
+        const uint16_t attr = C.shown.fg[f];
+        const int base = ((attr >> 10) & 0x3f) * 4;
         const uint8_t *g = C.chars + (attr & 0x3ff) * 64;
         for (int r = 0; r < 8; r++) {
-            if (ty + r < 16 || ty + r >= 16 + H) continue;
-            uint16_t *out = arc_fb_row(&C.fb, ty + r - 16);
+            if (ty + r < 16 + y0 || ty + r >= 16 + y1) continue;
+            uint16_t *out = rows + (size_t)(ty + r - 16 - y0) * W;
             for (int c = 0; c < 8; c++)
-                if (g[r * 8 + c] != 3) out[tx + c] = C.palette[base + g[r * 8 + c]];
+                if (g[r * 8 + c] != 3) out[tx + c] = pal[base + g[r * 8 + c]];
         }
     }
 }
 
-static const uint16_t *frame_row(int y) { return arc_fb_row(&C.fb, y); }
+static void update_video(void)
+{
+    memcpy(C.shown.bg, C.bg_ram, sizeof C.shown.bg);
+    memcpy(C.shown.fg, C.fg_ram, sizeof C.shown.fg);
+    memcpy(C.shown.palette, C.palette, sizeof C.shown.palette);
+    memcpy(C.shown.sprites, &C.ram[0x1c00], sizeof C.shown.sprites);
+    arc_lazy_frame(&C.lazy);
+}
+
+static const uint16_t *frame_row(int y) { return arc_lazy_row(&C.lazy, y); }
 
 // the files of the even and odd bytes (each entry's offset: its first byte)
-// into a blob of `size` (0xff where none)
+// into a blob of `size`, a pair at a time (the image's whole: no gaps)
 static const uint8_t *blob_interleaved(const char *name, const arc_rom *roms, int n, uint32_t size, uint32_t key)
 {
     arc_blob b;
-    if (arc_blob_begin(&b, name, size, key)) {
-        uint8_t *img = (uint8_t *)malloc(size), *part = (uint8_t *)malloc(roms[0].size);
-        if (!img || !part) return NULL;
-        memset(img, 0xff, size);
-        for (int i = 0; i < n; i++) {
-            arc_rom one = roms[i];
-            one.offset = 0;
-            if (!arc_load(&one, 1, part, one.size)) return NULL;
-            for (uint32_t k = 0; k < one.size; k++) img[roms[i].offset + 2 * k] = part[k];
+    if (arc_blob_begin(&b, name, size, key))
+        for (uint32_t at = 0; at < size && !b.err;) {
+            const arc_rom *even = NULL, *odd = NULL;
+            for (int i = 0; i < n; i++) {
+                if (roms[i].offset == at) even = &roms[i];
+                if (roms[i].offset == at + 1) odd = &roms[i];
+            }
+            if (!even || !odd || !arc_blob_load_pair(&b, even, odd, at)) b.err = true;
+            else at += even->size * 2;
         }
-        arc_blob_write(&b, 0, img, size);
-        free(part);
-        free(img);
-    }
     return arc_blob_end(&b);
 }
 #define BLOB_IL(name, list, size, seed) blob_interleaved(name, list, (int)(sizeof list / sizeof list[0]), size, ARC_ROM_KEY(list, seed))
 
 bool arc_init(void)
 {
-    if (!(C_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&C.fb, W, H)) return false;
+    if (!(C_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
     arc_frame_row_hook = frame_row;
     C.snd.audio = C.audio;
     C.snd.max_audio = 1024;
@@ -228,6 +240,7 @@ bool arc_init(void)
     cpu.read_word = cpu_rd;
     cpu.write_word = cpu_wr;
     C.dsw = 0xefff;
+    if (!arc_lazy_init(&C.lazy, W, H, ARC_SMALL ? 16 : H, band_render)) return false;   // (the picture last)
     arc_reset();
     return true;
 }
@@ -264,7 +277,7 @@ int arc_run_frame(const int16_t **audio)
     return C.snd.naudio;
 }
 
-const uint16_t *arc_frame(void) { return arc_fb_whole(&C.fb); }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 void arc_input(const arc_in *in)
 {

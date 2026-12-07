@@ -63,7 +63,13 @@ static struct state {
     uint16_t palette[0x1000];
     uint8_t sound_ram[0x800];
     const uint8_t *sound_rom;           // (a blob: its last 4 KB hidden)
-    arc_fb fb;
+    arc_lazy lazy;
+    struct {                            // what the picture reads, as of line 240
+        uint16_t vram1[0x800], vram2[0x1000], vram3[0x1000], sprite_ram[0x1000], palette[0x1000];
+        uint16_t sx_txt, sy_txt, sx_bg, sy_bg, sx_fg, sy_fg;
+        uint8_t sy_txt_off, sy_bg_off, sy_fg_off;
+        bool flip;
+    } shown;
     uint16_t sx_txt, sy_txt, sx_bg, sy_bg, sx_fg, sy_fg;
     uint8_t sy_txt_off, sy_bg_off, sy_fg_off, soundlatch, in0;
     uint16_t in1, dsw;
@@ -187,28 +193,32 @@ static inline int tile16_px(const uint16_t *vram, const uint8_t *gfx, int base, 
     return pen ? base + ((vram[f] >> 4) & 0x0f) * 16 + (int)pen : -1;
 }
 
+#define V (S.shown)
+// the band being drawn: the unturned picture's rows u0 to u1 - 1, into rows
+static struct { int u0, u1; uint16_t *rows; } band;
+
 static inline int text_px(int x, int y)
 {
     const int f = (y >> 3) * 32 + (x >> 3);
-    const unsigned pen = arc_gfx_px(&k8, S.chars, 0x10000, S.vram1[f + 0x400] & 0x07ff, x & 7, y & 7);
-    return pen ? 0x100 + ((S.vram1[f] >> 4) & 0x0f) * 16 + (int)pen : -1;
+    const unsigned pen = arc_gfx_px(&k8, S.chars, 0x10000, V.vram1[f + 0x400] & 0x07ff, x & 7, y & 7);
+    return pen ? 0x100 + ((V.vram1[f] >> 4) & 0x0f) * 16 + (int)pen : -1;
 }
 
 // the picture is rows 16-239 of what is scrolled
 static void draw_layer(int which)
 {
-    for (int y = 0; y < H; y++) {
-        uint16_t *out = arc_fb_row(&S.fb, y);
+    for (int y = band.u0; y < band.u1; y++) {
+        uint16_t *out = band.rows + (size_t)(y - band.u0) * W;
         for (int x = 0; x < W; x++) {
             int c;
             if (which == 0)
-                c = tile16_px(S.vram3, S.bg, 0x300, (S.sx_bg + x) & 0x3ff,
-                              ((uint16_t)(S.sy_bg - S.sy_bg_off + 16) + 16 + y) & 0x1ff);
+                c = tile16_px(V.vram3, S.bg, 0x300, (V.sx_bg + x) & 0x3ff,
+                              ((uint16_t)(V.sy_bg - V.sy_bg_off + 16) + 16 + y) & 0x1ff);
             else if (which == 1)
-                c = tile16_px(S.vram2, S.fg, 0x200, (S.sx_fg + x) & 0x3ff,
-                              ((uint16_t)(S.sy_fg - S.sy_fg_off + 16) + 16 + y) & 0x1ff);
-            else c = text_px((S.sx_txt + x) & 0xff, ((uint16_t)(S.sy_txt - S.sy_txt_off + 16) + 16 + y) & 0xff);
-            if (c >= 0) out[x] = S.palette[c];
+                c = tile16_px(V.vram2, S.fg, 0x200, (V.sx_fg + x) & 0x3ff,
+                              ((uint16_t)(V.sy_fg - V.sy_fg_off + 16) + 16 + y) & 0x1ff);
+            else c = text_px((V.sx_txt + x) & 0xff, ((uint16_t)(V.sy_txt - V.sy_txt_off + 16) + 16 + y) & 0xff);
+            if (c >= 0) out[x] = V.palette[c];
         }
     }
 }
@@ -226,7 +236,7 @@ static void draw_sprites(int priority)
         {10, 11, 14, 15, 26, 27, 30, 31}, {32, 33, 36, 37, 48, 49, 52, 53}, {34, 35, 38, 39, 50, 51, 54, 55},
         {40, 41, 44, 45, 56, 57, 60, 61}, {42, 43, 46, 47, 58, 59, 62, 63}};
     for (int i = 0; i < 0x100; i++) {
-        const uint16_t *s = &S.sprite_ram[i * 8];
+        const uint16_t *s = &V.sprite_ram[i * 8];
         const uint16_t attr = s[0];
         if (((attr >> 6) & 3) != priority || !(attr & 4)) continue;
         const bool fx = attr & 1, fy = attr & 2, blend = attr & 0x20;
@@ -246,14 +256,14 @@ static void draw_sprites(int priority)
                 for (int py = 0; py < 8; py++) {
                     // (on the 512-wide work area at +64: the picture from 64, 80)
                     const int y = 64 + ((pos_y + sy + py) & 0x1ff) - 80;
-                    if (y < 0 || y >= H) continue;
-                    uint16_t *out = arc_fb_row(&S.fb, y);
+                    if (y < band.u0 || y >= band.u1) continue;
+                    uint16_t *out = band.rows + (size_t)(y - band.u0) * W;
                     for (int px = 0; px < 8; px++) {
                         const int x = 64 + ((pos_x + sx + px) & 0x1ff) - 64;
                         if (x >= W) continue;
                         const unsigned pen = arc_gfx_px(&kSpr8, S.sprites, 0x100000, c, fx ? 7 - px : px, fy ? 7 - py : py);
                         if (!pen) continue;
-                        const uint16_t p = S.palette[base + pen];
+                        const uint16_t p = V.palette[base + pen];
                         out[x] = blend ? blend565(out[x], p) : p;
                     }
                 }
@@ -262,12 +272,13 @@ static void draw_sprites(int priority)
     }
 }
 
-static void update_video(void)
+// the picture's rows y0 to y1 - 1 (the shown state's): turned round, the
+// rows H - y1 to H - y0 drawn and the band turned
+static void band_render(int y0, int y1, uint16_t *rows)
 {
-    for (int y = 0; y < H; y++) {
-        uint16_t *out = arc_fb_row(&S.fb, y);
-        for (int x = 0; x < W; x++) out[x] = S.palette[0x200];
-    }
+    band.u0 = V.flip ? H - y1 : y0, band.u1 = V.flip ? H - y0 : y1, band.rows = rows;
+    const int n = y1 - y0;
+    for (int i = 0; i < n * W; i++) rows[i] = V.palette[0x200];
     draw_sprites(3);
     draw_layer(0);
     draw_sprites(2);
@@ -275,18 +286,28 @@ static void update_video(void)
     draw_sprites(1);
     draw_layer(2);
     draw_sprites(0);
-    if (S.flip)                         // turned round
-        for (int y = 0; y < H / 2; y++) {
-            uint16_t *a = arc_fb_row(&S.fb, y), *b = arc_fb_row(&S.fb, H - 1 - y);
-            for (int x = 0; x < W; x++) {
-                const uint16_t t = a[x];
-                a[x] = b[W - 1 - x];
-                b[W - 1 - x] = t;
-            }
+    if (V.flip)                         // turned round
+        for (int i = 0, j = n * W - 1; i < j; i++, j--) {
+            const uint16_t t = rows[i];
+            rows[i] = rows[j];
+            rows[j] = t;
         }
 }
 
-static const uint16_t *frame_row(int y) { return arc_fb_row(&S.fb, y); }
+static void update_video(void)
+{
+    memcpy(V.vram1, S.vram1, sizeof V.vram1);
+    memcpy(V.vram2, S.vram2, sizeof V.vram2);
+    memcpy(V.vram3, S.vram3, sizeof V.vram3);
+    memcpy(V.sprite_ram, S.sprite_ram, sizeof V.sprite_ram);
+    memcpy(V.palette, S.palette, sizeof V.palette);
+    V.sx_txt = S.sx_txt, V.sy_txt = S.sy_txt, V.sx_bg = S.sx_bg, V.sy_bg = S.sy_bg, V.sx_fg = S.sx_fg, V.sy_fg = S.sy_fg;
+    V.sy_txt_off = S.sy_txt_off, V.sy_bg_off = S.sy_bg_off, V.sy_fg_off = S.sy_fg_off;
+    V.flip = S.flip;
+    arc_lazy_frame(&S.lazy);
+}
+
+static const uint16_t *frame_row(int y) { return arc_lazy_row(&S.lazy, y); }
 
 // a ROM pair as the bytes of 16-bit words (`high` the even ones)
 static const uint8_t *word_blob(const char *name, const arc_rom *high, const arc_rom *low, int n, uint32_t size)
@@ -321,7 +342,7 @@ bool arc_init(void)
     m68kd_init(&cpu, MAIN_CLOCK, M68K_T_68000);
     cpu.read_word = cpu_rd;
     cpu.write_word = cpu_wr;
-    if (!arc_fb_init(&S.fb, W, H)) return false;   // (the picture last)
+    if (!arc_lazy_init(&S.lazy, W, H, ARC_SMALL ? 16 : H, band_render)) return false;   // (the picture last)
     arc_reset();
     return true;
 }
@@ -368,7 +389,7 @@ int arc_run_frame(const int16_t **audio)
     return S.naudio;
 }
 
-const uint16_t *arc_frame(void) { return arc_fb_whole(&S.fb); }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 static uint8_t pad(unsigned p)
 {

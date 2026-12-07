@@ -302,8 +302,18 @@ bool nunchuk_connected(void) { return kb_seen; }
 static bool ms_on;
 static int ms_x = VGA_W / 2, ms_y = VGA_H / 2;
 static volatile bool ms_left;
+static volatile unsigned ms_buttons;      // bit 0 left, 1 right, 2 middle
 static uint8_t pkt[3];
 static int npkt;
+
+bool ps2_mouse_state(int *x, int *y, unsigned *buttons)
+{
+    if (!ms_on) return false;
+    *x = ms_x;
+    *y = ms_y;
+    *buttons = ms_buttons;
+    return true;
+}
 
 bool ps2_mouse_touch(int *x, int *y)
 {
@@ -327,6 +337,7 @@ static void ms_packet(void)
     if (ms_y < 0) ms_y = 0;
     if (ms_y > VGA_H - 1) ms_y = VGA_H - 1;
     ms_left = (b & 1) != 0;
+    ms_buttons = b & 7u;
     vga32_pointer(true, ms_x, ms_y);
 }
 
