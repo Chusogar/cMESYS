@@ -106,7 +106,7 @@ static void sim_save(void)
 }
 static bool fl_open(void)
 {
-    fl_size = 0x300000;
+    fl_size = 0x1000000;                // (the RP2350-PiZero's 16 MB)
     sim = (uint8_t *)malloc(fl_size);
     memset(sim, 0xff, fl_size);
     FILE *f = fopen(getenv("ROMIMG_FLASH_FILE"), "rb");
@@ -194,7 +194,7 @@ static const uint8_t *fl_ptr(uint32_t o, uint32_t n) { (void)n; return (const ui
 // two-sector RAM window; a sector already written is read back when it is
 // written again (and erased again only if a bit goes from 0 to 1).
 #define MAGIC 0x524f4d31u               // "ROM1"
-#define SLOTS 48
+#define SLOTS 63                        // (the header: 1 KB)
 typedef struct { uint32_t key, off, size, done; } slot;
 static struct { uint32_t magic, n; slot e[SLOTS]; uint32_t pad[(1024 - 8 - SLOTS * 16) / 4]; } hdr;   // (1 KB: whole pages)
 static bool use_ram;                    // (no flash for them, or a board with PSRAM)
