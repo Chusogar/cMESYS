@@ -174,6 +174,46 @@ static void blob_fill(arc_blob *b, uint32_t from, uint32_t to, uint8_t fill)
 
 bool arc_blob_load(arc_blob *b, const arc_rom *r, int n) { return arc_blob_load_fill(b, r, n, 0); }
 
+static struct { arc_blob *b; const uint8_t *first; uint32_t at; uint8_t out[512]; } pair;
+static void pair_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    (void)u;
+    while (n) {
+        const uint32_t m = n < sizeof pair.out / 2 ? n : (uint32_t)sizeof pair.out / 2;
+        for (uint32_t i = 0; i < m; i++) {
+            pair.out[i * 2] = pair.first[off + i];
+            pair.out[i * 2 + 1] = p[i];
+        }
+        arc_blob_write(pair.b, pair.at + off * 2, pair.out, m * 2);
+        off += m, p += m, n -= m;
+    }
+}
+
+bool arc_blob_load_pair(arc_blob *b, const arc_rom *even, const arc_rom *odd, uint32_t at)
+{
+    if (b->cached) return true;
+    if (even->size != odd->size || at + even->size * 2 > b->size) return false;
+    uint8_t *first = (uint8_t *)malloc(even->size);
+    arc_rom one = *even;
+    one.offset = 0;
+    bool ok = first && arc_load(&one, 1, first, one.size);
+    pair.b = b, pair.first = first, pair.at = at;
+    for (const char *s = odd->name; ok && s;) {     // the '|' alternatives, then by CRC (romfs)
+        const char *bar = strchr(s, '|');
+        char name[64];
+        const size_t len = bar ? (size_t)(bar - s) : strlen(s);
+        ok = len < sizeof name;
+        if (!ok) break;
+        memcpy(name, s, len);
+        name[len] = 0;
+        if (romfs_stream(arc_game.sets, name, odd->crc, odd->size, pair_sink, NULL)) break;
+        s = bar ? bar + 1 : NULL;
+        if (!s) ok = false;
+    }
+    free(first);
+    return ok;
+}
+
 bool arc_blob_load_fill(arc_blob *b, const arc_rom *r, int n, uint8_t fill)
 {
     uint32_t pos = 0;                   // (fill: up to here written)

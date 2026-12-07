@@ -133,6 +133,9 @@ void arc_blob_write(arc_blob *b, uint32_t off, const void *src, uint32_t n);
 // the ROMs of a list at their offsets (a file at a time through RAM)
 bool arc_blob_load(arc_blob *b, const arc_rom *roms, int n);
 #define ARC_BLOB_LOAD(b, list) arc_blob_load(b, list, (int)(sizeof list / sizeof list[0]))
+// two ROMs of one size as a 68000's bytes: `even`'s byte k at `at` + 2k,
+// `odd`'s at `at` + 2k + 1 (the first kept in RAM, its size; the other streamed)
+bool arc_blob_load_pair(arc_blob *b, const arc_rom *even, const arc_rom *odd, uint32_t at);
 // the same, what no ROM covers `fill` (0xff: an EPROM's blank)
 bool arc_blob_load_fill(arc_blob *b, const arc_rom *roms, int n, uint8_t fill);
 // decoded elements, from element `first` on
