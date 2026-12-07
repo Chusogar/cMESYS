@@ -20,7 +20,7 @@ static struct {
     tms5220 speech;
     uint8_t *vram, *fb;
     uint8_t main_rom[0x1000], sub_rom[0x1000];
-    uint8_t *sys_rom;                   // EXELTEL: 64 KB, or NULL
+    const uint8_t *sys_rom;             // EXELTEL: 64 KB (the caller's: kept, read only), or NULL
     uint8_t *cart;
     size_t cart_size;
     uint8_t ram[0x800];
@@ -430,6 +430,14 @@ void exelv_render_row(int y, uint32_t *out)
     for (int x = 0; x < EXELV_W; x++) out[x] = argb[s[x] & 7];
 }
 
+void exelv_set_rgb565(uint16_t (*conv)(uint8_t r, uint8_t g, uint8_t b))
+{
+    for (int c = 0; c < 8; c++) {
+        const uint32_t v = tms3556_rgb((uint8_t)c);
+        c565[c] = conv((uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v);
+    }
+}
+
 void exelv_render_row565(int y, uint16_t *out)
 {
     const uint8_t *s = S.fb + y * EXELV_W;
@@ -518,12 +526,7 @@ bool exelv_init(int model, const uint8_t *main_rom, const uint8_t *sub_rom, cons
         memcpy(S.sub_rom, sub_rom, 0x1000);
         if (!exl) fix_7042(S.sub_rom);
     }
-    free(S.sys_rom);
-    S.sys_rom = NULL;
-    if (!exl && sys_rom) {
-        S.sys_rom = (uint8_t *)malloc(0x10000);
-        if (S.sys_rom) memcpy(S.sys_rom, sys_rom, 0x10000);
-    }
+    S.sys_rom = exl ? NULL : sys_rom;   // (not copied: 64 KB less, the CYD keeps it in the flash)
     const uint32_t crystal = exl ? EXL100_CRYSTAL : EXELTEL_CRYSTAL;
     const unsigned div = exl ? 2 : 4;
     tms7000 *m = &S.maincpu, *s = &S.subcpu;
