@@ -48,12 +48,17 @@ static struct state {
     hd63701 mcu;
     ym2203d ym2203;
     ym3812d ym3526;
-    uint8_t mem[0x10000], sub_rom[0x8000], sound_mem[0x10000], bank_rom[8][0x4000];
+    // the program and its banks (dsp-cpp's 0x18000 image), the sub's ROM and
+    // the graphics are blobs (the CYD: in the flash); the RAM c000-ffff
+    const uint8_t *rom, *sub_rom;
+    uint8_t ram[0x4000], sound_mem[0x9000];
     uint8_t pal_ram[0x200], prom[0x100];
     uint16_t palette[0x100];
-    uint8_t *gfx;
-    uint16_t bitmap[256 * 256];
-    uint16_t *fb;
+    const uint8_t *gfx;
+    // what the frame is drawn from, as at line 240 (dsp-cpp draws it then):
+    // the picture is made from it a band of rows at a time as it is shown
+    struct { uint8_t vram[0x2000]; uint16_t palette[0x100]; bool video_enable, flip; } shown;
+    arc_lazy lazy;
     uint8_t bank, sound_stat, sound_latch;
     bool sound_nmi, video_enable, flip, sub_reset, sound_reset, mcu_held;
     uint8_t in0, in1, in2, dsw_a, dsw_b;
@@ -100,8 +105,9 @@ static void set_color(int i)
 static uint8_t main_read(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0x7fff || (a >= 0xc000 && a <= 0xf7ff) || a >= 0xfc00) return B.mem[a];
-    if (a <= 0xbfff) return B.bank_rom[B.bank & 7][a & 0x3fff];
+    if (a <= 0x7fff) return B.rom[a];
+    if ((a >= 0xc000 && a <= 0xf7ff) || a >= 0xfc00) return B.ram[a - 0xc000];
+    if (a <= 0xbfff) return (B.bank & 7) < 4 ? B.rom[0x8000 + (B.bank & 7) * 0x4000 + (a & 0x3fff)] : 0xff;
     if (a <= 0xf9ff) return B.pal_ram[a & 0x1ff];
     if (a == 0xfa00) return B.sound_stat;
     return 0xff;
@@ -111,7 +117,7 @@ static void main_write(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
     if (a <= 0xbfff) return;
-    if ((a >= 0xc000 && a <= 0xf7ff) || a >= 0xfc00) B.mem[a] = v;
+    if ((a >= 0xc000 && a <= 0xf7ff) || a >= 0xfc00) B.ram[a - 0xc000] = v;
     else if (a <= 0xf9ff) {
         const uint16_t i = a & 0x1ff;
         if (B.pal_ram[i] != v) {
@@ -137,20 +143,20 @@ static void main_write(void *u, uint16_t a, uint8_t v)
     }
 }
 
-static void main_irq_ack(void *u) { (void)u; zd_set_irq(&B.main, ZD_CLEAR, B.mem[0xfc00]); }
+static void main_irq_ack(void *u) { (void)u; zd_set_irq(&B.main, ZD_CLEAR, B.ram[0x3c00]); }
 
 static uint8_t sub_read(void *u, uint16_t a)
 {
     (void)u;
     if (a <= 0x7fff) return B.sub_rom[a];
-    if (a >= 0xe000 && a <= 0xf7ff) return B.mem[a];
+    if (a >= 0xe000 && a <= 0xf7ff) return B.ram[a - 0xc000];
     return 0xff;
 }
 
 static void sub_write(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
-    if (a >= 0xe000 && a <= 0xf7ff) B.mem[a] = v;
+    if (a >= 0xe000 && a <= 0xf7ff) B.ram[a - 0xc000] = v;
 }
 
 static uint8_t sound_read(void *u, uint16_t a)
@@ -197,7 +203,7 @@ static uint8_t mcu_p3_read(void *u) { (void)u; return B.p3_in; }
 static void mcu_p1_write(void *u, uint8_t v)
 {
     (void)u;
-    if ((B.p1_out & 0x40) && !(v & 0x40)) zd_set_irq(&B.main, ZD_ASSERT, B.mem[0xfc00]);
+    if ((B.p1_out & 0x40) && !(v & 0x40)) zd_set_irq(&B.main, ZD_ASSERT, B.ram[0x3c00]);
     B.p1_out = v;
 }
 static void mcu_p2_write(void *u, uint8_t v)
@@ -213,35 +219,45 @@ static void mcu_p2_write(void *u, uint8_t v)
                 case 2: B.p3_in = B.in1; break;
                 case 3: B.p3_in = B.in2; break;
                 }
-            } else if ((a & 0xc00) == 0xc00) B.p3_in = B.mem[0xfc00 + (a & 0x3ff)];
-        } else if ((a & 0xc00) == 0xc00) B.mem[0xfc00 + (a & 0x3ff)] = B.p3_out;
+            } else if ((a & 0xc00) == 0xc00) B.p3_in = B.ram[0x3c00 + (a & 0x3ff)];
+        } else if ((a & 0xc00) == 0xc00) B.ram[0x3c00 + (a & 0x3ff)] = B.p3_out;
     }
     B.p2_out = v;
 }
 static void mcu_p3_write(void *u, uint8_t v) { (void)u; B.p3_out = v; }
 static void mcu_p4_write(void *u, uint8_t v) { (void)u; B.p4_out = v; }
 
+// the bitmap's (256x256) rows [band0, band1), into band_buf
+static int band0, band1;
+static uint16_t *band_buf;
+
 static void draw_tile(int code, int color, bool fx, bool fy, int x, int y)
 {
     const uint8_t *src = B.gfx + (size_t)code * 64;
-    for (int r = 0; r < 8; r++)
+    for (int r = 0; r < 8; r++) {
+        const int dy = (y + r) & 0xff;
+        if (dy < band0 || dy >= band1) continue;
         for (int c = 0; c < 8; c++) {
             const uint8_t pen = src[(fy ? 7 - r : r) * 8 + (fx ? 7 - c : c)];
             if (pen == 15) continue;
-            const int dx = x + c, dy = (y + r) & 0xff;
+            const int dx = x + c;
             if (dx < 0 || dx >= 256) continue;
-            B.bitmap[dy * 256 + dx] = B.palette[(color + pen) & 0xff];
+            band_buf[(dy - band0) * 256 + dx] = B.shown.palette[(color + pen) & 0xff];
         }
+    }
 }
 
-static void update_video(void)
+#define VR(a) B.shown.vram[(a) - 0xc000]
+// the picture's rows [y0, y1): the bitmap's 16..
+static void band_render(int y0, int y1, uint16_t *rows)
 {
-    const uint16_t backdrop = B.video_enable ? B.palette[0xff] : 0;
-    for (int i = 0; i < 256 * 256; i++) B.bitmap[i] = backdrop;
-    if (B.video_enable) {
+    band0 = y0 + 16, band1 = y1 + 16, band_buf = rows;
+    const uint16_t backdrop = B.shown.video_enable ? B.shown.palette[0xff] : 0;
+    for (int i = 0; i < (y1 - y0) * 256; i++) rows[i] = backdrop;
+    if (B.shown.video_enable) {
         int sx = 0;
         for (int offs = 0; offs < 0xc0; offs++) {
-            const uint8_t *o = &B.mem[0xdd00 + offs * 4];
+            const uint8_t *o = &VR(0xdd00 + offs * 4);
             if (!o[0] && !o[1] && !o[2] && !o[3]) continue;
             const uint8_t gfx_num = o[1], gfx_attr = o[3];
             const int prom_line = 0x80 + ((gfx_num & 0xe0) >> 1);
@@ -257,12 +273,12 @@ static void update_video(void)
                 }
                 for (int xc = 0; xc < 2; xc++) {
                     const int goffs = gfx_offs + (xc << 6) + ((yc & 7) << 1) + ((atrib2 & 3) << 4);
-                    const uint8_t atrib = B.mem[0xc001 + goffs];
-                    const int code = B.mem[0xc000 + goffs] + ((atrib & 3) << 8) + ((gfx_attr & 0x0f) << 10);
+                    const uint8_t atrib = VR(0xc001 + goffs);
+                    const int code = VR(0xc000 + goffs) + ((atrib & 3) << 8) + ((gfx_attr & 0x0f) << 10);
                     const int color = (atrib & 0x3c) << 2;
                     bool fx = (atrib & 0x40) != 0, fy = (atrib & 0x80) != 0;
                     int x = sx + xc * 8, y = (sy + yc * 8) & 0xff;
-                    if (B.flip) {
+                    if (B.shown.flip) {
                         x = 248 - x;
                         y = 248 - y;
                         fx = !fx;
@@ -274,31 +290,56 @@ static void update_video(void)
             sx += 16;
         }
     }
-    memcpy(B.fb, B.bitmap + 16 * 256, W * H * 2);
+}
+
+static const uint16_t *frame_row(int y) { return arc_lazy_row(&B.lazy, y); }
+
+static void update_video(void)
+{
+    memcpy(B.shown.vram, B.ram, sizeof B.shown.vram);
+    memcpy(B.shown.palette, B.palette, sizeof B.shown.palette);
+    B.shown.video_enable = B.video_enable, B.shown.flip = B.flip;
+    arc_lazy_frame(&B.lazy);
+}
+
+// the graphics' ROMs inverted (ROM 0 is pen 15, transparent), a ROM at a time
+static const uint8_t *gfx_raw(void)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, "gfx.raw", 0x80000, ARC_ROM_KEY(kGfx, 0x80000))) {
+        uint8_t *t = (uint8_t *)malloc(0x8000);
+        if (!t) b.err = true;
+        for (size_t i = 0; i < sizeof kGfx / sizeof kGfx[0] && !b.err; i++) {
+            arc_rom one = kGfx[i];
+            one.offset = 0;
+            if (kGfx[i].size > 0x8000 || !arc_load(&one, 1, t, 0x8000)) {
+                b.err = true;
+                break;
+            }
+            for (uint32_t k = 0; k < one.size; k++) t[k] = (uint8_t)~t[k];
+            arc_blob_write(&b, kGfx[i].offset, t, one.size);
+        }
+        free(t);
+    }
+    return arc_blob_done(&b, "gfx.raw");
 }
 
 bool arc_init(void)
 {
     if (!(B_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    B.fb = (uint16_t *)calloc(W * H, 2);
-    uint8_t *rom = (uint8_t *)calloc(1, 0x80000);
-    if (!B.fb || !rom) return false;
-    if (!ARC_LOAD(kMain, rom, 0x18000)) return false;
-    memcpy(B.mem, rom, 0x8000);
-    memset(B.bank_rom, 0xff, sizeof B.bank_rom);
-    for (int b = 0; b < 4; b++) memcpy(B.bank_rom[b], rom + 0x8000 + b * 0x4000, 0x4000);
-    if (!ARC_LOAD(kSub, B.sub_rom, 0x8000) || !ARC_LOAD(kSound, B.sound_mem, 0x8000)) return false;
+    if (!(B.rom = ARC_ROM_BLOB("main", kMain, 0x18000)) || !(B.sub_rom = ARC_ROM_BLOB("sub", kSub, 0x8000)) ||
+        !ARC_LOAD(kSound, B.sound_mem, 0x8000))
+        return false;
     hd63701_init(&B.mcu, MCU_CLOCK, HD_HD63701Y);
     memset(B.mcu.rom, 0xff, sizeof B.mcu.rom);
     if (!ARC_LOAD(kMcu, B.mcu.rom + 0x3000, 0x1000) || !ARC_LOAD(kProm, B.prom, 0x100)) return false;
-    memset(rom, 0, 0x80000);
-    if (!ARC_LOAD(kGfx, rom, 0x80000)) return false;
-    for (int i = 0; i < 0x80000; i++) rom[i] = (uint8_t)~rom[i];   // ROM 0 is pen 15, transparent
     const int half = 0x4000 * 16 * 8;
     arc_layout l = { 8, 8, 0x4000, 4, 128, false, false, false, {0, 4, half, half + 4}, kX8, kY8 };
-    B.gfx = arc_gfx_decode(&l, rom, 0x80000);
-    free(rom);
-    if (!B.gfx) return false;
+    const uint8_t *raw = gfx_raw();
+    B.gfx = arc_gfx_blob("gfx", raw, 0x80000, &l, ARC_ROM_KEY(kGfx, 1));
+    if (raw) arc_blob_free(raw);
+    if (!B.gfx || !arc_lazy_init(&B.lazy, W, H, ARC_SMALL ? 16 : H, band_render)) return false;
+    arc_frame_row_hook = frame_row;
     B.main.read = main_read;
     B.main.write = main_write;
     B.main.irq_ack = main_irq_ack;
@@ -345,8 +386,8 @@ void arc_reset(void)
     B.frame_main = B.frame_sub = B.frame_snd = B.frame_mcu = 0;
     memset(B.pal_ram, 0, sizeof B.pal_ram);
     for (int i = 0; i < 0x100; i++) B.palette[i] = 0;
-    memset(B.mem + 0xc000, 0, 0x4000);
-    memset(B.sound_mem + 0x8000, 0, 0x8000);
+    memset(B.ram, 0, sizeof B.ram);
+    memset(B.sound_mem + 0x8000, 0, 0x1000);       // (dsp-cpp: 8000-ffff; 8000-8fff is used)
     set_sub_reset(true);
     set_sound_reset(false);
     set_mcu_reset(true);
@@ -385,7 +426,7 @@ int arc_run_frame(const int16_t **audio)
     return n;
 }
 
-const uint16_t *arc_frame(void) { return B.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 static uint8_t pad(unsigned p)
 {

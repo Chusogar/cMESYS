@@ -27,6 +27,11 @@
 #define TIMER_CYCLES 120
 #define RATE 44100
 #define CW 288                                  // the part of the 512x512 work picture shown
+#if TNK3
+#define SND_RAM 0x8000                          // the sound RAM from here
+#else
+#define SND_RAM 0xc000
+#endif
 #define BW 512
 
 #if ATHENA
@@ -94,18 +99,32 @@ static const int kPsX[32] = {7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 
                              23, 22, 21, 20, 19, 18, 17, 16, 31, 30, 29, 28, 27, 26, 25, 24};
 static const int kPsY[16] = {0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240};
 
+// The picture's state at the frame's line 0, when dsp-cpp draws it (the
+// CPUs run on): it is made from this a band of rows at a time as it is shown
+// (ARC_SMALL: 16 rows; elsewhere all at once), with no 512x512 bitmaps
+typedef struct {
+    uint8_t bg[0x2000], spr[0x900];     // (Ikari Warriors: the main's e000-e8ff, its sprites)
+    uint16_t scroll_x, scroll_y, sp16_x, sp16_y, sp32_x, sp32_y, bg_offset, bg_pal_offset;
+    bool flip;
+} view;
+
 static struct state {
     zd_z80 main, sub, snd;
     ym3812d ym0, ym1;
-    uint8_t mem[0x10000], sub_mem[0x10000], snd_mem[0x10000];
+    // the ROMs blobs (the CYD: in the flash); the RAM their pieces of RAM
+    // (MRAM: the main's d800-f7ff, shared with the sub), first as the images were
+    const uint8_t *rom, *sub_rom, *snd_rom;
+    uint8_t mram[0x2000], sub_ram[0x800], snd_ram[0x1000];
     uint8_t txt[0x800], spr[0x800], bg[0x2000];
-    bool dirty_txt[0x800], dirty_bg[0x1000];
-    uint8_t *chars, *tiles, *sp16, *sp32;
+    bool dirty_txt[0x800];
+    // the text's cells as last drawn (dsp-cpp redraws one when it changes:
+    // a new offset only for the transparent half): code, colour, transparent
+    struct { uint16_t code, color; bool clear, drawn; } cell[36 * 36];
+    view v;                                     // what the frame is drawn from (at line 0)
+    arc_lazy lazy;                              // the picture, made as it is shown
+    const uint8_t *chars, *tiles, *sp16, *sp32;   // decoded, blobs
     int chars_n, tiles_n, sp16_n, sp32_n;
     uint16_t pal[2048];
-    uint16_t text[288 * 288];                   // palette index + 1 (0: transparent)
-    uint16_t background[BW * BW];
-    uint16_t comp[CW * CW];
     uint16_t scroll_x, scroll_y, sp16_x, sp16_y, sp32_x, sp32_y, hf_x, hf_y, txt_offset, bg_offset, bg_pal_offset;
     bool flip;
     uint8_t sound_status, sound_latch;
@@ -115,9 +134,9 @@ static struct state {
     int64_t audio_acc;
     int16_t audio[1024];
     int naudio;
-    uint16_t fb[W * H];
 } *N_;
 #define N (*N_)
+#define MRAM(a) N.mram[(a) - 0xd800]
 
 static uint8_t no_in(void *u, uint16_t p) { (void)u, (void)p; return 0xff; }
 static void no_out(void *u, uint16_t p, uint8_t v) { (void)u, (void)p, (void)v; }
@@ -160,7 +179,8 @@ static uint8_t snd_rd(void *u, uint16_t a)
 {
     (void)u;
 #if IKARI || ATHENA
-    if (a <= 0xcfff) return N.snd_mem[a];
+    if (a <= 0xbfff) return N.snd_rom[a];
+    if (a <= 0xcfff) return N.snd_ram[a - 0xc000];
     switch (a) {
     case 0xe000: return N.sound_latch;
     case 0xe800: return ym3812d_status(&N.ym0);
@@ -170,7 +190,7 @@ static uint8_t snd_rd(void *u, uint16_t a)
     }
 #else
     const uint16_t ram_end = TNK3 ? 0x87ff : 0xc7ff, latch = TNK3 ? 0xa000 : 0xd000, clr = TNK3 ? 0xc000 : 0xe000, ym = TNK3 ? 0xe000 : 0xf000;
-    if (a <= ram_end) return N.snd_mem[a];
+    if (a <= ram_end) return a < SND_RAM ? N.snd_rom[a] : N.snd_ram[a - SND_RAM];
     if (a == latch) return N.sound_latch;
     if (a == clr) {
         N.sound_latch = 0;
@@ -198,7 +218,7 @@ static void snd_wr(void *u, uint16_t a, uint8_t v)
     (void)u;
 #if IKARI || ATHENA
     if (a <= 0xbfff) return;
-    if (a <= 0xcfff) N.snd_mem[a] = v;
+    if (a <= 0xcfff) N.snd_ram[a - 0xc000] = v;
     else if (a == 0xe800) ym3812d_control(&N.ym0, v);
     else if (a == 0xec00) ym3812d_write(&N.ym0, v);
     else if (a == 0xf000) ym3812d_control(&N.ym1, v);
@@ -214,7 +234,7 @@ static void snd_wr(void *u, uint16_t a, uint8_t v)
     const uint16_t rom_end = TNK3 ? 0x7fff : 0xbfff, ram_end = TNK3 ? 0x87ff : 0xc7ff, ym = TNK3 ? 0xe000 : 0xf000;
     if (a <= rom_end) return;
     if (a <= ram_end) {
-        N.snd_mem[a] = v;
+        N.snd_ram[a - SND_RAM] = v;
         return;
     }
     if (a == ym) ym3812d_control(&N.ym0, v);
@@ -230,7 +250,6 @@ static void bg_w(int o, uint8_t v)
     o &= 0x1fff;
     if (N.bg[o] == v) return;
     N.bg[o] = v;
-    N.dirty_bg[ASO ? (o & 0xfff) : ((o >> 1) & 0xfff)] = true;
 }
 
 static void txt_w(int o, uint8_t v)
@@ -252,7 +271,7 @@ static void txt_offset_w(uint16_t off, bool always)
 #if IKARI
 static uint8_t hf_check(int i)
 {
-    const uint8_t *sr = &N.mem[0xe800 + 4 * i];
+    const uint8_t *sr = &MRAM(0xe800 + 4 * i);
     const uint16_t x = (uint16_t)(sr[2] + ((sr[3] & 0x80) << 1)), y = (uint16_t)(sr[0] + ((sr[3] & 0x10) << 4));
     const uint16_t dx = (uint16_t)((x - N.hf_x) & 0x1ff), dy = (uint16_t)((y - N.hf_y) & 0x1ff);
     return (dx > 0x20 && dx <= 0x1e0 && dy > 0x20 && dy <= 0x1e0) ? 0 : 1;
@@ -274,7 +293,8 @@ static uint8_t main_rd(void *u, uint16_t a)
 {
     (void)u;
 #if IKARI
-    if (a <= 0xbfff || (a >= 0xe000 && a <= 0xf7ff)) return N.mem[a];
+    if (a <= 0xbfff) return N.rom[a];
+    if (a >= 0xe000 && a <= 0xf7ff) return MRAM(a);
     switch (a) {
     case 0xc000: return (uint8_t)(N.in0 | ((N.sound_status & 4) >> 2));
     case 0xc100: return N.in1;
@@ -291,7 +311,8 @@ static uint8_t main_rd(void *u, uint16_t a)
     if (a >= 0xf800) return N.txt[a & 0x7ff];
     return 0xff;
 #else
-    if (a <= 0xbfff || (ASO && a >= 0xd800 && a <= 0xdfff)) return N.mem[a];
+    if (a <= 0xbfff) return N.rom[a];
+    if (ASO && a >= 0xd800 && a <= 0xdfff) return MRAM(a);
     switch (a) {
     case 0xc000: return (uint8_t)(N.in0 | (ATHENA ? (N.sound_status & 4) >> 2 : (N.sound_status & 4) << 3));
     case 0xc100: return N.in1;
@@ -350,7 +371,7 @@ static void main_wr(void *u, uint16_t a, uint8_t v)
     default: break;
     }
     if (a >= 0xd000 && a <= 0xdfff) bg_w(a & 0x7ff, v);
-    else if (a >= 0xe000 && a <= 0xf7ff) N.mem[a] = v;
+    else if (a >= 0xe000 && a <= 0xf7ff) MRAM(a) = v;
     else if (a >= 0xf800) txt_w(a & 0x7ff, v);
 #else
     switch (a) {
@@ -372,7 +393,6 @@ static void main_wr(void *u, uint16_t a, uint8_t v)
             if (N.bg_pal_offset != pal || N.bg_offset != bank) {
                 N.bg_pal_offset = pal;
                 N.bg_offset = bank;
-                memset(N.dirty_bg, 1, sizeof N.dirty_bg);
             }
             return;
         }
@@ -380,7 +400,7 @@ static void main_wr(void *u, uint16_t a, uint8_t v)
     default: break;
     }
     const uint16_t spr = ASO ? 0xe000 : 0xd000, bg = ASO ? 0xe800 : 0xd800;
-    if (ASO && a >= 0xd800 && a <= 0xdfff) N.mem[a] = v;
+    if (ASO && a >= 0xd800 && a <= 0xdfff) MRAM(a) = v;
     else if (a >= spr && a <= spr + 0x7ff) N.spr[a & 0x7ff] = v;
     else if (a >= bg && a <= 0xf7ff) bg_w(a - bg, v);
     else if (a >= 0xf800) txt_w(a & 0x7ff, v);
@@ -390,7 +410,7 @@ static void main_wr(void *u, uint16_t a, uint8_t v)
 static uint8_t sub_rd(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0xbfff) return N.sub_mem[a];
+    if (a <= 0xbfff) return N.sub_rom[a];
     if (a == 0xc000 || ((ATHENA || TNK3) && a == 0xc700)) {
         zd_set_nmi(&N.main, ZD_ASSERT);
         return 0xff;
@@ -399,15 +419,15 @@ static uint8_t sub_rd(void *u, uint16_t a)
     const int hf = hf_read(a);
     if (hf >= 0) return (uint8_t)hf;
     if (a >= 0xd000 && a <= 0xdfff) return N.bg[a & 0x7ff];
-    if (a >= 0xe000 && a <= 0xf7ff) return N.mem[a];
+    if (a >= 0xe000 && a <= 0xf7ff) return MRAM(a);
 #elif ASO
-    if (a >= 0xc800 && a <= 0xcfff) return N.mem[a + 0x1000];
+    if (a >= 0xc800 && a <= 0xcfff) return MRAM(a + 0x1000);
     if (a >= 0xd000 && a <= 0xd7ff) return N.spr[a & 0x7ff];
     if (a >= 0xd800 && a <= 0xe7ff) return N.bg[a - 0xd800];
 #else
     if (a >= 0xc800 && a <= 0xcfff) return N.spr[a & 0x7ff];
     if (a >= 0xd000 && a <= 0xefff) return N.bg[a - 0xd000];
-    if (a >= 0xf000 && a <= 0xf7ff) return N.sub_mem[a];
+    if (a >= 0xf000 && a <= 0xf7ff) return N.sub_ram[a - 0xf000];
 #endif
     if (a >= 0xf800) return N.txt[a & 0x7ff];
     return 0xff;
@@ -429,77 +449,63 @@ static void sub_wr(void *u, uint16_t a, uint8_t v)
         N.hf_x = (uint16_t)((N.hf_x & 0xff) | ((v & 0x80) << 1));
         N.hf_y = (uint16_t)((N.hf_y & 0xff) | ((v & 0x40) << 2));
     } else if (a >= 0xd000 && a <= 0xdfff) bg_w(a & 0x7ff, v);
-    else if (a >= 0xe000 && a <= 0xf7ff) N.mem[a] = v;
+    else if (a >= 0xe000 && a <= 0xf7ff) MRAM(a) = v;
     else if (a >= 0xf800) txt_w(a & 0x7ff, v);
 #elif ASO
-    if (a >= 0xc800 && a <= 0xcfff) N.mem[a + 0x1000] = v;
+    if (a >= 0xc800 && a <= 0xcfff) MRAM(a + 0x1000) = v;
     else if (a >= 0xd000 && a <= 0xd7ff) N.spr[a & 0x7ff] = v;
     else if (a >= 0xd800 && a <= 0xe7ff) bg_w(a - 0xd800, v);
     else if (a >= 0xf800) txt_w(a & 0x7ff, v);
 #else
     if (a >= 0xc800 && a <= 0xcfff) N.spr[a & 0x7ff] = v;
     else if (a >= 0xd000 && a <= 0xefff) bg_w(a - 0xd000, v);
-    else if (a >= 0xf000 && a <= 0xf7ff) N.sub_mem[a] = v;
+    else if (a >= 0xf000 && a <= 0xf7ff) N.sub_ram[a - 0xf000] = v;
     else if (a >= 0xf800) txt_w(a & 0x7ff, v);
 #endif
 }
 
 // ---------------------------------------------------------------------------
-// Video
+// Video: as dsp-cpp's (a 512x512 background and a 288x288 text bitmap kept,
+// tiles redrawn when they change, composed in a 288x288 picture turned into
+// the screen), but each pixel taken from the tiles as the picture is made
 
-static void put_tile(const uint8_t *set, int sz, int n, uint16_t *dest, int dw, int dh, int x, int y, int code, int color,
-                     bool transparent, bool as_index)
+// a background pixel of the 512x512 (the tiles as they are at line 0)
+static inline uint16_t bg_px(const view *v, int bx, int by)
 {
-    const uint8_t *px = set + (size_t)(code % n) * sz * sz;
-    for (int r = 0; r < sz; r++) {
-        const int dy = y + r;
-        if (dy < 0 || dy >= dh) continue;
-        for (int c = 0; c < sz; c++) {
-            const int dx = x + c;
-            if (dx < 0 || dx >= dw) continue;
-            const uint8_t pen = px[r * sz + c];
-            uint16_t *d = &dest[dy * dw + dx];
-            if (transparent && pen == 15) *d = 0;
-            else *d = as_index ? (uint16_t)(color + pen + 1) : N.pal[color + pen];
-        }
-    }
+#if IKARI
+    const int f = (31 - (by >> 4)) * 32 + (bx >> 4);
+    const uint8_t atr = v->bg[1 + f * 2];
+    const int code = (v->bg[f * 2] + ((atr & 3) << 8)) % N.tiles_n, color = (atr & 0x70) + 0x100;
+    return N.pal[color + N.tiles[(size_t)code * 256 + (by & 15) * 16 + (bx & 15)]];
+#else
+    const int f = (bx >> 3) * 64 + (by >> 3);
+#if ASO
+    const int code = (v->bg_offset + v->bg[f]) % N.tiles_n, color = 0x80 + v->bg_pal_offset;
+#else
+    const uint8_t atr = v->bg[1 + f * 2];
+    const int code = (v->bg[f * 2] + ((atr & 0x30) << 4)) % N.tiles_n, color = (((atr & 0x0f) ^ 8) << 4) + 0x80;
+#endif
+    return N.pal[color + N.tiles[(size_t)code * 64 + (by & 7) * 8 + (bx & 7)]];
+#endif
 }
 
-static void sprite(const uint8_t *set, int sz, int n, int code, int color, bool flip_y, int dx0, int dy0)
+// a text pixel of the 288x288: palette index + 1, 0 transparent
+static inline uint16_t text_px(int x, int y)
 {
-    const uint8_t *px = set + (size_t)(code % n) * sz * sz;
-    for (int r = 0; r < sz; r++) {
-        const int y = (dy0 + r) & 0x1ff;
-        if (y >= CW) continue;
-        const int sy = flip_y ? sz - 1 - r : r;
-        for (int c = 0; c < sz; c++) {
-            const uint8_t pen = px[sy * sz + c];
-            if (pen == 7) continue;
-            const int x = (dx0 + c) & 0x1ff;
-            if (x >= CW) continue;
-            N.comp[y * CW + x] = pen == 6 ? N.pal[0x401] : N.pal[color + pen];   // pen 6: the shadow
-        }
-    }
+#if IKARI
+    const int f = x >> 3, g = 35 - (y >> 3);
+#else
+    const int g = x >> 3, f = y >> 3;
+#endif
+    if (f < 0 || f >= 28 || g < 0 || g >= 36) return 0;
+    const int k = f * 36 + g;
+    if (!N.cell[k].drawn) return 0;
+    const uint8_t pen = N.chars[(size_t)N.cell[k].code * 64 + (y & 7) * 8 + (x & 7)];
+    if (N.cell[k].clear && pen == 15) return 0;
+    return (uint16_t)(N.cell[k].color + pen + 1);
 }
 
-static void blit_bg(int sx0, int sy0)
-{
-    for (int y = 0; y < CW; y++) {
-        const uint16_t *src = N.background + ((y + sy0) & 0x1ff) * BW;
-        uint16_t *d = N.comp + y * CW;
-        for (int x = 0; x < CW; x++) d[x] = src[(x + sx0) & 0x1ff];
-    }
-}
-
-static void blit_text(int w, int h)
-{
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            const uint16_t p = N.text[y * 288 + x];
-            if (p) N.comp[y * CW + x] = N.pal[p - 1];
-        }
-}
-
+// the text cells that changed (dsp-cpp's draw_text, the tiles not drawn)
 static void draw_text(void)
 {
     for (int f = 0; f < 28; f++)
@@ -510,46 +516,66 @@ static void draw_text(void)
             N.dirty_txt[pos & 0x7ff] = false;
             const int nchar = N.txt[pos & 0x7ff];
             const bool opaque = pos & 0x400;
+            int code, color;
 #if IKARI
-            put_tile(N.chars, 8, N.chars_n, N.text, 288, 288, f * 8, (35 - g) * 8, N.txt_offset + nchar, 0x180, !opaque, true);
+            code = N.txt_offset + nchar, color = 0x180;
 #else
-            const int code = ASO ? nchar : N.txt_offset + nchar;
-            put_tile(N.chars, 8, N.chars_n, N.text, 288, 288, g * 8, f * 8, code, opaque ? 0x180 : 0x180 + ((nchar & 0xe0) >> 1), !opaque, true);
+            code = ASO ? nchar : N.txt_offset + nchar;
+            color = opaque ? 0x180 : 0x180 + ((nchar & 0xe0) >> 1);
 #endif
+            const int k = f * 36 + g;
+            N.cell[k].code = (uint16_t)(code % N.chars_n);
+            N.cell[k].color = (uint16_t)color;
+            N.cell[k].clear = !opaque;
+            N.cell[k].drawn = true;
         }
 }
 
-static void draw_bg(void)
+// a band: the part [cx0, cx1) x [cy0, cy1) of the 288x288 composed picture
+static struct { const view *v; int x0, x1, y0, y1; uint16_t *c; } B;
+#define COMP(x, y) B.c[((y) - B.y0) * (B.x1 - B.x0) + (x) - B.x0]
+
+static void sprite(const uint8_t *set, int sz, int n, int code, int color, bool flip_y, int dx0, int dy0)
 {
-#if IKARI
-    for (int f = 0; f < 0x400; f++) {
-        if (!N.dirty_bg[f]) continue;
-        N.dirty_bg[f] = false;
-        const uint8_t atr = N.bg[1 + f * 2];
-        put_tile(N.tiles, 16, N.tiles_n, N.background, BW, BW, (f % 32) * 16, (31 - f / 32) * 16, N.bg[f * 2] + ((atr & 3) << 8), (atr & 0x70) + 0x100, false, false);
+    const uint8_t *px = set + (size_t)(code % n) * sz * sz;
+    for (int r = 0; r < sz; r++) {
+        const int y = (dy0 + r) & 0x1ff;
+        if (y >= CW || y < B.y0 || y >= B.y1) continue;
+        const int sy = flip_y ? sz - 1 - r : r;
+        for (int c = 0; c < sz; c++) {
+            const uint8_t pen = px[sy * sz + c];
+            if (pen == 7) continue;
+            const int x = (dx0 + c) & 0x1ff;
+            if (x >= CW || x < B.x0 || x >= B.x1) continue;
+            COMP(x, y) = pen == 6 ? N.pal[0x401] : N.pal[color + pen];   // pen 6: the shadow
+        }
     }
-#else
-    for (int f = 0; f < 0x1000; f++) {
-        if (!N.dirty_bg[f]) continue;
-        N.dirty_bg[f] = false;
-#if ASO
-        put_tile(N.tiles, 8, N.tiles_n, N.background, BW, BW, (f / 64) * 8, (f % 64) * 8, N.bg_offset + N.bg[f], 0x80 + N.bg_pal_offset, false, false);
-#else
-        const uint8_t atr = N.bg[1 + f * 2];
-        put_tile(N.tiles, 8, N.tiles_n, N.background, BW, BW, (f / 64) * 8, (f % 64) * 8, N.bg[f * 2] + ((atr & 0x30) << 4), (((atr & 0x0f) ^ 8) << 4) + 0x80, false, false);
-#endif
-    }
-#endif
+}
+
+static void blit_bg(int sx0, int sy0)
+{
+    for (int y = B.y0; y < B.y1; y++)
+        for (int x = B.x0; x < B.x1; x++) COMP(x, y) = bg_px(B.v, (x + sx0) & 0x1ff, (y + sy0) & 0x1ff);
+}
+
+static void blit_text(int w, int h)
+{
+    for (int y = B.y0; y < B.y1 && y < h; y++)
+        for (int x = B.x0; x < B.x1 && x < w; x++) {
+            const uint16_t p = text_px(x, y);
+            if (p) COMP(x, y) = N.pal[p - 1];
+        }
 }
 
 #if IKARI
 static void sprites16_ikari(int bank)
 {
+    const view *v = B.v;
     const int base = 0xe800 + bank * 25 * 4;
     for (int f = 0; f < 25; f++) {
-        const uint8_t *s = &N.mem[base + f * 4];
+        const uint8_t *s = &v->spr[base - 0xe000 + f * 4];
         const uint8_t atr = s[3];
-        int sx = N.sp16_x + 300 - 16 - s[2], sy = -(int)N.sp16_y + 7 - 16 - 8 + s[0];
+        int sx = v->sp16_x + 300 - 16 - s[2], sy = -(int)v->sp16_y + 7 - 16 - 8 + s[0];
         sx += (atr & 0x80) << 1;
         sy += (atr & 0x10) << 4;
         sx &= 0x1ff;
@@ -560,10 +586,11 @@ static void sprites16_ikari(int bank)
 
 static void sprites32_ikari(void)
 {
+    const view *v = B.v;
     for (int f = 0; f < 25; f++) {
-        const uint8_t *s = &N.mem[0xe000 + f * 4];
+        const uint8_t *s = &v->spr[f * 4];
         const uint8_t atr = s[3];
-        int sx = N.sp32_x + 300 - 32 - s[2], sy = -(int)N.sp32_y + 7 - 32 - 8 + s[0];
+        int sx = v->sp32_x + 300 - 32 - s[2], sy = -(int)v->sp32_y + 7 - 32 - 8 + s[0];
         sx += (atr & 0x80) << 1;
         sy += (atr & 0x10) << 4;
         sx &= 0x1ff;
@@ -574,12 +601,13 @@ static void sprites32_ikari(void)
 #else
 static void sprites16(void)
 {
+    const view *v = B.v;
     for (int f = 0; f < 50; f++) {
-        const uint8_t *s = &N.spr[f * 4];
+        const uint8_t *s = &v->spr[f * 4];
         const uint8_t atr = s[3];
         int code = s[1] | ((atr & 0x40) << 2);
         if (ATHENA) code |= (atr & 0x20) << 4;
-        int sx = N.sp16_x + 301 - 16 - s[2], sy = -(int)N.sp16_y + 7 - 24 + s[0];
+        int sx = v->sp16_x + 301 - 16 - s[2], sy = -(int)v->sp16_y + 7 - 24 + s[0];
         sx += (atr & 0x80) << 1;
         sy += (atr & 0x10) << 4;
         sx &= 0x1ff;
@@ -589,106 +617,193 @@ static void sprites16(void)
 }
 #endif
 
-static void copy_final(int sw, int sh)
-{
-    for (int y = 0; y < sh; y++)
-        for (int x = 0; x < sw; x++) {
-            const uint16_t p = N.comp[y * CW + x];
-            int dx, dy;
-            if (ROTATE_FINAL) {
-                dx = y;
-                dy = sw - 1 - x;
-                if (N.flip) {
-                    dx = W - 1 - dx;
-                    dy = H - 1 - dy;
-                }
-            } else {
-                dx = N.flip ? sw - 1 - x : x;
-                dy = N.flip ? sh - 1 - y : y;
-            }
-            if (dx >= 0 && dx < W && dy >= 0 && dy < H) N.fb[dy * W + dx] = p;
-        }
-}
-
-static void update_video(void)
-{
-    draw_text();
-    draw_bg();
 #if IKARI
-    blit_bg(N.scroll_y, 239 - (int)N.scroll_x);
+#define SW_ 216                         // the composed part turned into the screen
+#define SH_ 288
+#elif ATHENA
+#define SW_ 288
+#define SH_ 216
+#else
+#define SW_ 288
+#define SH_ 216
+#endif
+
+// the screen's rows [y0, y1): the composed part they come from, composed, turned
+static void band_render(int y0, int y1, uint16_t *rows)
+{
+    const view *v = &N.v;
+    const int sw = SW_, sh = SH_;
+    int x0 = 0, x1 = sw, cy0 = 0, cy1 = sh;
+    if (ROTATE_FINAL) {                 // dy = sw - 1 - x (flipped: H - 1 - that)
+        if (v->flip) x0 = y0 - H + sw, x1 = y1 - H + sw;
+        else x0 = sw - y1, x1 = sw - y0;
+    } else if (v->flip) cy0 = sh - y1, cy1 = sh - y0;
+    else cy0 = y0, cy1 = y1;
+    if (x0 < 0) x0 = 0;
+    if (x1 > sw) x1 = sw;
+    if (cy0 < 0) cy0 = 0;
+    if (cy1 > sh) cy1 = sh;
+    for (int i = 0; i < (y1 - y0) * W; i++) rows[i] = 0;
+    if (x0 >= x1 || cy0 >= cy1) return;
+    static uint16_t *comp;
+    static size_t comp_n;
+    const size_t n = (size_t)(x1 - x0) * (size_t)(cy1 - cy0);
+    if (n > comp_n) {
+        free(comp);
+        comp = (uint16_t *)malloc(n * 2);
+        comp_n = comp ? n : 0;
+        if (!comp) return;
+    }
+    B.v = v, B.x0 = x0, B.x1 = x1, B.y0 = cy0, B.y1 = cy1, B.c = comp;
+#if IKARI
+    blit_bg(v->scroll_y, 239 - (int)v->scroll_x);
     sprites16_ikari(0);
     sprites32_ikari();
     sprites16_ikari(1);
     blit_text(224, 288);
-    copy_final(216, 288);
 #else
-    blit_bg((int)N.scroll_x - 16 + (ASO ? 256 : 0), N.scroll_y);
+    blit_bg((int)v->scroll_x - 16 + (ASO ? 256 : 0), v->scroll_y);
     sprites16();
     blit_text(288, 224);
-    copy_final(288, 216);
 #endif
+    for (int y = cy0; y < cy1; y++)    // dsp-cpp's copy_final
+        for (int x = x0; x < x1; x++) {
+            int dx, dy;
+            if (ROTATE_FINAL) {
+                dx = y;
+                dy = sw - 1 - x;
+                if (v->flip) {
+                    dx = W - 1 - dx;
+                    dy = H - 1 - dy;
+                }
+            } else {
+                dx = v->flip ? sw - 1 - x : x;
+                dy = v->flip ? sh - 1 - y : y;
+            }
+            if (dx >= 0 && dx < W && dy >= y0 && dy < y1) rows[(dy - y0) * W + dx] = COMP(x, y);
+        }
+}
+
+static const uint16_t *frame_row(int y) { return arc_lazy_row(&N.lazy, y); }
+
+static void update_video(void)
+{
+    draw_text();
+    view *v = &N.v;
+    memcpy(v->bg, N.bg, sizeof v->bg);
+#if IKARI
+    memcpy(v->spr, &MRAM(0xe000), sizeof v->spr);
+#else
+    memcpy(v->spr, N.spr, sizeof N.spr);
+#endif
+    v->scroll_x = N.scroll_x, v->scroll_y = N.scroll_y, v->sp16_x = N.sp16_x, v->sp16_y = N.sp16_y;
+    v->sp32_x = N.sp32_x, v->sp32_y = N.sp32_y, v->bg_offset = N.bg_offset, v->bg_pal_offset = N.bg_pal_offset;
+    v->flip = N.flip;
+    arc_lazy_frame(&N.lazy);
 }
 
 // ---------------------------------------------------------------------------
 
-static uint8_t *decode(const arc_rom *roms, int nroms, size_t size, const arc_layout *l, bool *ok)
+// a decoded set as a blob, from its raw ROMs (a blob too, dropped after)
+static const uint8_t *dec_blob(const char *name, const uint8_t *raw, uint32_t raw_size, const arc_layout *l, uint32_t key)
 {
-    uint8_t *raw = (uint8_t *)calloc(1, size), *set = NULL;
-    if (raw && *ok && (*ok = arc_load(roms, nroms, raw, size))) set = arc_gfx_decode(l, raw, size);
-    free(raw);
-    if (!set) *ok = false;
-    return set;
+    if (!raw) return NULL;
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(l->total * l->width * l->height), key)) arc_blob_gfx(&b, l, raw, raw_size, 0);
+    const uint8_t *p = arc_blob_done(&b, name);
+    arc_blob_free(raw);
+    return p;
 }
-#define DECODE(list, size, l, ok) decode(list, (int)(sizeof list / sizeof list[0]), size, l, ok)
+
+#if !IKARI
+// T.N.K. III and ASO: the 8 KB of characters twice
+static const uint8_t *chars_raw(void)
+{
+    const uint32_t sz = ATHENA ? 0x4000 : 0x2000;
+    arc_blob b;
+    if (arc_blob_begin(&b, "chars.raw", 0x4000, ARC_ROM_KEY(kChars, 0x4000))) {
+        uint8_t *t = (uint8_t *)malloc(sz);
+        if (!t || !ARC_LOAD(kChars, t, sz)) b.err = true;
+        else {
+            arc_blob_write(&b, 0, t, sz);
+            if (!ATHENA) arc_blob_write(&b, 0x2000, t, 0x2000);
+        }
+        free(t);
+    }
+    return arc_blob_done(&b, "chars.raw");
+}
+
+#if ASO
+// ASO's sprites: each ROM's halves swapped (dsp-cpp's memmoves), a ROM at a time
+static const uint8_t *aso_sprites_raw(void)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, "sp16.raw", 0x18000, ARC_ROM_KEY(kSp16, 0x18000))) {
+        uint8_t *t = (uint8_t *)malloc(0x8000);
+        if (!t) b.err = true;
+        for (int i = 0; i < 3 && !b.err; i++) {
+            arc_rom one = kSp16[i];
+            one.offset = 0;
+            if (!arc_load(&one, 1, t, 0x8000)) b.err = true;
+            else {
+                arc_blob_write(&b, (uint32_t)i * 0x8000, t + 0x4000, 0x4000);
+                arc_blob_write(&b, (uint32_t)i * 0x8000 + 0x4000, t, 0x4000);
+            }
+        }
+        free(t);
+    }
+    return arc_blob_done(&b, "sp16.raw");
+}
+#endif
+#endif
 
 static uint8_t p4(uint8_t v) { return (uint8_t)((v & 0x0f) * 0x11); }
 
 bool arc_init(void)
 {
     if (!(N_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    bool ok = ARC_LOAD(kMain, N.mem, 0x10000) && ARC_LOAD(kSub, N.sub_mem, 0x10000) && ARC_LOAD(kSnd, N.snd_mem, 0x10000);
+    bool ok = (N.rom = ARC_ROM_BLOB("main", kMain, 0x10000)) && (N.sub_rom = ARC_ROM_BLOB("sub", kSub, 0x10000)) &&
+              (N.snd_rom = ARC_ROM_BLOB("sound", kSnd, 0x10000));
+    if (!ok) return false;
+    memcpy(N.mram, N.rom + 0xd800, sizeof N.mram);   // (the RAM as the images were: the ROMs there)
+    memcpy(N.sub_ram, N.sub_rom + 0xf000, sizeof N.sub_ram);
+    memcpy(N.snd_ram, N.snd_rom + SND_RAM, sizeof N.snd_ram);
 #if IKARI
     arc_layout cl = {8, 8, 0x200, 4, 256, false, false, true, {0, 1, 2, 3}, kPbX, kPcY};
     arc_layout tl = {16, 16, 0x400, 4, 1024, false, false, true, {0, 1, 2, 3}, kPbX, kPbY};
     arc_layout s16 = {16, 16, 0x400, 3, 256, false, false, true, {2 * 0x8000 * 8, 0x8000 * 8, 0}, kPsX, kPsY};
     arc_layout s32 = {32, 32, 0x200, 3, 1024, false, false, true, {2 * 0x10000 * 8, 0x10000 * 8, 0}, kPsX, kPcY};
-    N.chars = DECODE(kChars, 0x4000, &cl, &ok);
-    N.tiles = DECODE(kTiles, 0x20000, &tl, &ok);
-    N.sp16 = DECODE(kSp16, 0x18000, &s16, &ok);
-    N.sp32 = DECODE(kSp32, 0x30000, &s32, &ok);
+    ok = (N.chars = dec_blob("chars", ARC_ROM_BLOB("chars.raw", kChars, 0x4000), 0x4000, &cl, ARC_ROM_KEY(kChars, 1))) &&
+         (N.tiles = dec_blob("tiles", ARC_ROM_BLOB("tiles.raw", kTiles, 0x20000), 0x20000, &tl, ARC_ROM_KEY(kTiles, 1))) &&
+         (N.sp16 = dec_blob("sp16", ARC_ROM_BLOB("sp16.raw", kSp16, 0x18000), 0x18000, &s16, ARC_ROM_KEY(kSp16, 1))) &&
+         (N.sp32 = dec_blob("sp32", ARC_ROM_BLOB("sp32.raw", kSp32, 0x30000), 0x30000, &s32, ARC_ROM_KEY(kSp32, 1)));
     N.chars_n = 0x200, N.tiles_n = 0x400, N.sp16_n = 0x400, N.sp32_n = 0x200;
 #else
     // chars (T.N.K. III and ASO: the 8 KB twice), 8x8 tiles, 16x16 sprites (ASO: its ROMs' halves packed)
     const int chars_n = ASO ? 0x100 : 0x200, spr_n = TNK3 ? 0x200 : 0x400;
-    const size_t chars_sz = ATHENA ? 0x4000 : 0x2000, spr_sz = TNK3 ? 0xc000 : 0x18000;
-    uint8_t *raw = (uint8_t *)calloc(1, 0x1c000);
-    if (!raw) return false;
-    ok = ok && ARC_LOAD(kChars, raw, chars_sz);
-    if (!ATHENA) memcpy(raw + 0x2000, raw, 0x2000);
+    const uint32_t spr_sz = TNK3 ? 0xc000 : 0x18000;
     arc_layout cl = {8, 8, chars_n, 4, 256, false, false, false, {0, 1, 2, 3}, kPbX, kPcY};
-    if (ok) N.chars = arc_gfx_decode(&cl, raw, 0x4000);
-    memset(raw, 0, 0x8000);
-    ok = ok && ARC_LOAD(kTiles, raw, 0x8000);
     arc_layout tl = {8, 8, 0x400, 4, 256, false, false, false, {0, 1, 2, 3}, kPbX, kPcY};
-    if (ok) N.tiles = arc_gfx_decode(&tl, raw, 0x8000);
-    memset(raw, 0, 0x1c000);
-    ok = ok && ARC_LOAD(kSp16, raw, ASO ? 0x1c000 : spr_sz);
-    if (ASO) {
-        memmove(raw, raw + 0x8000, 0x4000);
-        memmove(raw + 0x8000, raw + 0x10000, 0x4000);
-        memmove(raw + 0x10000, raw + 0x18000, 0x4000);
-    }
     const int plane = (int)(spr_sz / 3);
     arc_layout sl = {16, 16, spr_n, 3, 256, false, false, false, {2 * plane * 8, plane * 8, 0}, kPsX, kPsY};
-    if (ok) N.sp16 = arc_gfx_decode(&sl, raw, spr_sz);
-    free(raw);
-    N.chars_n = chars_n, N.tiles_n = 0x400, N.sp16_n = spr_n;
-    if (!N.chars || !N.tiles || !N.sp16) ok = false;
+#if ASO
+    const uint8_t *spr_raw = NULL;
 #endif
-    uint8_t prom[0xc00];
+    ok = (N.chars = dec_blob("chars", chars_raw(), 0x4000, &cl, ARC_ROM_KEY(kChars, 1))) &&
+         (N.tiles = dec_blob("tiles", ARC_ROM_BLOB("tiles.raw", kTiles, 0x8000), 0x8000, &tl, ARC_ROM_KEY(kTiles, 1))) &&
+#if ASO
+         (spr_raw = aso_sprites_raw()) != NULL &&
+         (N.sp16 = dec_blob("sp16", spr_raw, spr_sz, &sl, ARC_ROM_KEY(kSp16, 1)));
+#else
+         (N.sp16 = dec_blob("sp16", ARC_ROM_BLOB("sp16.raw", kSp16, spr_sz), spr_sz, &sl, ARC_ROM_KEY(kSp16, 1)));
+#endif
+    N.chars_n = chars_n, N.tiles_n = 0x400, N.sp16_n = spr_n;
+#endif
+    if (!ok || !arc_lazy_init(&N.lazy, W, H, ARC_SMALL ? 16 : H, band_render)) return false;
+    arc_frame_row_hook = frame_row;
+    static uint8_t prom[0xc00];         // (not on the stack: the CYD's is 6 KB)
     memset(prom, 0, sizeof prom);
-    ok = ok && ARC_LOAD(kProms, prom, sizeof prom);
-    if (!ok) return false;
+    if (!ARC_LOAD(kProms, prom, sizeof prom)) return false;
     for (int i = 0; i < 0x400; i++) {
 #if IKARI
         const unsigned r = p4(prom[i]), g = p4(prom[i + 0x400]), b = p4(prom[i + 0x800]);
@@ -745,8 +860,7 @@ void arc_reset(void)
     N.flip = false;
     N.audio_acc = 0;
     memset(N.dirty_txt, 1, sizeof N.dirty_txt);
-    memset(N.dirty_bg, 1, sizeof N.dirty_bg);
-    memset(N.text, 0, sizeof N.text);
+    memset(N.cell, 0, sizeof N.cell);
     if (IKARI || ATHENA) N.in0 = 0xfe, N.in1 = 0xbf, N.in2 = 0xbf;
     else if (TNK3) N.in0 = 0xdf, N.in1 = 0x0f, N.in2 = 0x0f;
     else N.in0 = 0xdf, N.in1 = 0xff, N.in2 = 0xff;
@@ -774,7 +888,7 @@ int arc_run_frame(const int16_t **audio)
     return N.naudio;
 }
 
-const uint16_t *arc_frame(void) { return N.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 static void step_rotary(bool inc)
 {

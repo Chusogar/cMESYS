@@ -78,14 +78,17 @@ static const int kX16[16] = {128, 129, 130, 131, 132, 133, 134, 135, 0, 1, 2, 3,
 static const int kY16[16] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120};
 
 // the machine on the heap (calloc in arc_init: the ESP32's DRAM is short)
+#define LO_END (BTIME ? 0x800 : 0x3c00)
+
 static struct state {
     m65xx main, sound;
     ay8910 ay0, ay1;
-    uint8_t mem[0x10000], sound_rom[0x1000], sound_ram[0x400], video_ram[0x400], color_ram[0x400], bg_map[0x800];
-    uint8_t *chars, *sprites, *tiles;
+    // the main's memory: its RAM (0000-07ff, L.N.C. 0000-3bff) and b000-ffff
+    // (the ROM there, the RAM and the protection's bytes among it), as the image was
+    uint8_t mem_lo[LO_END], mem_hi[0x5000], sound_rom[0x1000], sound_ram[0x400], video_ram[0x400], color_ram[0x400], bg_map[0x800];
+    const uint8_t *chars, *sprites, *tiles;   // decoded, blobs (the CYD: in the flash)
     uint16_t palette[0x20];
-    uint16_t screen[256 * 256];
-    uint16_t *fb;
+    arc_fb screen;                      // (in bands when the heap is in pieces; the picture is part of it)
     uint8_t in0, in1, in2, dsw_a, dsw_b, sound_latch, bg_control, charbank;
     uint8_t prot_status, prot_ret, prot_command, prot_value;
     bool sound_nmi_enabled, had_written;
@@ -95,6 +98,9 @@ static struct state {
     int naudio;
 } *T_;
 #define T (*T_)
+
+static inline uint8_t *memp(uint16_t a) { return a < LO_END ? &T.mem_lo[a] : &T.mem_hi[a - 0xb000]; }
+#define MEM(a) (*memp(a))
 
 static uint16_t mirror_index(uint16_t a) { return (uint16_t)(((a & 0x1f) << 5) + ((a & 0x3ff) >> 5)); }
 
@@ -111,7 +117,7 @@ static void set_color(int i, uint8_t value)
 static uint8_t main_read(void *u, uint16_t a)
 {
     (void)u;
-    if (a < 0x800 || a >= 0xb000) return T.mem[a];
+    if (a < 0x800 || a >= 0xb000) return MEM(a);
     if (a >= 0x1000 && a < 0x1400) return T.video_ram[a & 0x3ff];
     if (a >= 0x1400 && a < 0x1800) return T.color_ram[a & 0x3ff];
     if (a >= 0x1800 && a < 0x1c00) return T.video_ram[mirror_index(a)];
@@ -133,7 +139,7 @@ static void main_write(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
     T.had_written = true;
-    if (a < 0x800) T.mem[a] = v;
+    if (a < 0x800) MEM(a) = v;
     else if (a >= 0xc00 && a < 0xc10) set_color(a & 0xf, v);
     else if (a >= 0x1000 && a < 0x1400) T.video_ram[a & 0x3ff] = v;
     else if (a >= 0x1400 && a < 0x1800) T.color_ram[a & 0x3ff] = v;
@@ -152,7 +158,7 @@ static uint8_t protection_read(uint16_t a)
 {
     a &= 0xfff;
     if (a == 0) return T.prot_status;
-    if (a >= 0xd00 && a <= 0xd02) return T.mem[0xb000 + a];
+    if (a >= 0xd00 && a <= 0xd02) return MEM(0xb000 + a);
     if (a == 0xe00) return T.prot_ret;
     return 0;
 }
@@ -169,7 +175,7 @@ static void protection_write(uint16_t a, uint8_t v)
     a &= 0xfff;
     if (a == 0) {
         if (v) return;
-        uint8_t *m = &T.mem[0xbd00];
+        uint8_t *m = memp(0xbd00);
         if (T.prot_command == 0) {
             int r = bcd3(m) + bcd3(m + 3);
             for (int i = 0; i < 3; i++) {
@@ -181,14 +187,14 @@ static void protection_write(uint16_t a, uint8_t v)
             }
         } else if (T.prot_command == 1) {
             for (int f = 0; f < 0x100; f++)
-                if (T.mem[0xbf00 + f] == T.prot_value) {
+                if (MEM(0xbf00 + f) == T.prot_value) {
                     T.prot_ret = (uint8_t)f;
                     break;
                 }
         }
         T.prot_status = 0;
     } else if (a == 0xc00) T.prot_command = v;
-    else if ((a >= 0xd00 && a <= 0xd05) || a >= 0xf00) T.mem[0xb000 + a] = v;
+    else if ((a >= 0xd00 && a <= 0xd05) || a >= 0xf00) MEM(0xb000 + a) = v;
     else if (a == 0xe00) T.prot_value = v;
 }
 
@@ -196,7 +202,7 @@ static uint8_t lnc_read(void *u, uint16_t a)
 {
     (void)u;
     if (MMONKEY && a >= 0xb000 && a < 0xc000) return protection_read(a);
-    if (a < 0x3c00 || (a >= 0xb000 && a < 0xb200) || a >= 0xc000) return T.mem[a];
+    if (a < 0x3c00 || (a >= 0xb000 && a < 0xb200) || a >= 0xc000) return MEM(a);
     if (a < 0x4000) return T.video_ram[a & 0x3ff];
     if (a >= 0x7c00 && a < 0x8000) return T.video_ram[mirror_index(a)];
     switch (a) {
@@ -213,7 +219,7 @@ static void lnc_write(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
     if (MMONKEY && a >= 0xb000 && a < 0xc000) protection_write(a, v);
-    else if (a < 0x3c00 || (a >= 0xb000 && a < 0xb200)) T.mem[a] = v;
+    else if (a < 0x3c00 || (a >= 0xb000 && a < 0xb200)) MEM(a) = v;
     else if (a < 0x4000) {              // the character bank latch goes with each character
         T.video_ram[a & 0x3ff] = v;
         T.color_ram[a & 0x3ff] = T.charbank;
@@ -322,10 +328,11 @@ static void update_video(void)
             const uint8_t *g = T.tiles + map[f] * 256;
             const int tx = (f & 0xf) * 16, ty = (f >> 4) * 16;
             for (int r = 0; r < 16; r++)
-                for (int c = 0; c < 16; c++) T.screen[(ty + r) * 256 + tx + c] = T.palette[8 + g[r * 16 + c]];
+                for (int c = 0; c < 16; c++) arc_fb_row(&T.screen, ty + r)[tx + c] = T.palette[8 + g[r * 16 + c]];
         }
     } else {
-        for (int i = 0; i < 256 * 256; i++) T.screen[i] = T.palette[0];
+        for (int y = 0; y < 256; y++)
+            for (int x = 0; x < 256; x++) arc_fb_row(&T.screen, y)[x] = T.palette[0];
     }
     for (int f = 0; f < 0x400; f++) {   // the characters, pen 0 clear
         const int code = T.video_ram[f] + ((T.color_ram[f] & 3) << 8);
@@ -334,7 +341,7 @@ static void update_video(void)
         for (int r = 0; r < 8; r++)
             for (int c = 0; c < 8; c++) {
                 const int pen = g[r * 8 + c];
-                if (pen || !BTIME) T.screen[(ty + r) * 256 + tx + c] = T.palette[pen];
+                if (pen || !BTIME) arc_fb_row(&T.screen, ty + r)[tx + c] = T.palette[pen];
             }
     }
     for (int f = 0; f < 8; f++) {       // 8 sprites in the character RAM, every 0x80
@@ -351,30 +358,41 @@ static void update_video(void)
                 const int px = x + c;
                 if (px < 0 || px >= 256) continue;
                 const int pen = row[fx ? 15 - c : c];
-                if (pen) T.screen[py * 256 + px] = T.palette[pen];
+                if (pen) arc_fb_row(&T.screen, py)[px] = T.palette[pen];
             }
         }
     }
-    for (int y = 0; y < H; y++) memcpy(T.fb + y * W, T.screen + (8 + y) * 256 + 8, W * 2);
+}
+
+static const uint16_t *frame_row(int y) { return arc_fb_row(&T.screen, 8 + y) + 8; }
+
+static const uint8_t *gfx_blob(const char *name, const arc_layout *l, const uint8_t *gfx, uint32_t len, uint32_t key)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(l->total * l->width * l->height), key)) arc_blob_gfx(&b, l, gfx, len, 0);
+    return arc_blob_done(&b, name);
 }
 
 bool arc_init(void)
 {
     if (!(T_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    T.fb = (uint16_t *)calloc(W * H, 2);
+    const uint8_t *img = ARC_ROM_BLOB("main", kMain, 0x10000);
+    if (!img || !ARC_LOAD(kSound, T.sound_rom, 0x1000)) return false;
+    memcpy(T.mem_lo, img, LO_END);
+    memcpy(T.mem_hi, img + 0xb000, 0x5000);
+    arc_blob_free(img);
     uint8_t *gfx = (uint8_t *)calloc(1, 0x6000);
-    if (!T.fb || !gfx) return false;
-    if (!ARC_LOAD(kMain, T.mem, 0x10000) || !ARC_LOAD(kSound, T.sound_rom, 0x1000)) return false;
+    if (!gfx) return false;
     // the characters and the sprites share the same 3bpp ROMs
     arc_layout cl = { 8, 8, 1024, 3, 64, false, false, true, {2 * 1024 * 64, 1024 * 64, 0}, kX8, kY8 };
     arc_layout sl = { 16, 16, 256, 3, 256, false, false, true, {2 * 256 * 256, 256 * 256, 0}, kX16, kY16 };
-    if (!ARC_LOAD(kChars, gfx, 0x6000) || !(T.chars = arc_gfx_decode(&cl, gfx, 0x6000)) ||
-        !(T.sprites = arc_gfx_decode(&sl, gfx, 0x6000)))
+    if (!ARC_LOAD(kChars, gfx, 0x6000) || !(T.chars = gfx_blob("chars", &cl, gfx, 0x6000, ARC_ROM_KEY(kChars, 1))) ||
+        !(T.sprites = gfx_blob("sprites", &sl, gfx, 0x6000, ARC_ROM_KEY(kChars, 2))))
         return false;
 #if BTIME
     arc_layout tl = { 16, 16, 64, 3, 256, false, false, true, {2 * 64 * 256, 64 * 256, 0}, kX16, kY16 };
     memset(gfx, 0, 0x1800);
-    if (!ARC_LOAD(kTiles, gfx, 0x1800) || !(T.tiles = arc_gfx_decode(&tl, gfx, 0x1800)) || !ARC_LOAD(kMap, T.bg_map, 0x800))
+    if (!ARC_LOAD(kTiles, gfx, 0x1800) || !(T.tiles = gfx_blob("tiles", &tl, gfx, 0x1800, ARC_ROM_KEY(kTiles, 3))) || !ARC_LOAD(kMap, T.bg_map, 0x800))
         return false;
 #else
     uint8_t prom[0x20];                 // a fixed palette
@@ -388,6 +406,8 @@ bool arc_init(void)
     }
 #endif
     free(gfx);
+    if (!arc_fb_init(&T.screen, 256, 256)) return false;
+    arc_frame_row_hook = frame_row;
     T.main.read = main_read;
     T.main.write = MAIN_WRITE;
     T.main.opcode_read = opcode_read;
@@ -404,7 +424,8 @@ bool arc_init(void)
 
 void arc_reset(void)
 {
-    memset(T.mem, 0, 0xc000);
+    memset(T.mem_lo, 0, sizeof T.mem_lo);   // (dsp-cpp: 0000-bfff)
+    memset(T.mem_hi, 0, 0x1000);
     memset(T.sound_ram, 0, sizeof T.sound_ram);
     memset(T.video_ram, 0, sizeof T.video_ram);
     memset(T.color_ram, 0, sizeof T.color_ram);
@@ -447,7 +468,7 @@ int arc_run_frame(const int16_t **audio)
     return T.naudio;
 }
 
-const uint16_t *arc_frame(void) { return T.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 static uint8_t pad(unsigned b)
 {

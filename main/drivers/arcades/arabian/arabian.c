@@ -37,9 +37,13 @@ static struct state {
     zd_z80 cpu;
     mb88 mcu;
     ay8910 ay;
-    uint8_t rom[0x8000], mcu_rom[0x800], ram[0x800], video_ram[0x10000], gfx[0x10000], blitter[8];
-    uint16_t palette[0x2000];
-    uint16_t *fb;
+    const uint8_t *rom, *gfx;           // blobs (the CYD: in the flash): the program, the graphics a pixel a byte
+    const uint16_t *palette;            // (0x2000, made at the start: a blob too)
+    uint8_t mcu_rom[0x800], ram[0x800], video_ram[0x10000], blitter[8];
+    // the picture as at line 244 (when dsp-cpp draws it): the bitmap's values,
+    // coloured as shown with the palette bank of then (frame_row)
+    uint8_t *shown;
+    uint16_t shown_bank;
     uint8_t video_control, mcu_p, mcu_o, mcu_r[4], in0, in1, in2, in3, dsw_a, dsw_b;
     bool flip;
     double mcu_acc;
@@ -204,8 +208,11 @@ static void cycles(int c)
     }
 }
 
-static void create_palette(void)
+static bool create_palette(void)
 {
+    arc_blob blob;
+    if (!arc_blob_begin(&blob, "palette", 0x4000, 0x41524231u)) return (A.palette = (const uint16_t *)arc_blob_done(&blob, "palette")) != NULL;
+    uint16_t t[256];
     for (int i = 0; i < 0x2000; i++) {
         const int ena = (i >> 12) & 1, enb = (i & 0x200) ? 1 : 0;
         const int abhf = ((i >> 10) & 1) ^ 1, aghf = ((i >> 9) & 1) ^ 1, arhf = ((i >> 8) & 1) ^ 1;
@@ -230,37 +237,53 @@ static void create_palette(void)
         int g = (int)lround(ghi * 117.9588 + glo * 75.0411);
         if (ghi | glo) g = (int)lround(ghi * 117.9588 + glo * 75.0411 + 62);
         const int b = ab * 192 + bbase * 63;
-        A.palette[i] = arc_rgb565((uint32_t)(r > 255 ? 255 : r) << 16 | (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b));
+        t[i & 255] = arc_rgb565((uint32_t)(r > 255 ? 255 : r) << 16 | (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b));
+        if ((i & 255) == 255) arc_blob_write(&blob, (uint32_t)(i - 255) * 2, t, sizeof t);
     }
+    return (A.palette = (const uint16_t *)arc_blob_done(&blob, "palette")) != NULL;
 }
 
 static void update_video(void)
 {
     // turned a quarter: the picture's column ox is the bitmap's row ox + 11
-    const uint16_t *pal = A.palette + ((A.video_control & 0x1f) << 8);
+    A.shown_bank = (uint16_t)((A.video_control & 0x1f) << 8);
     for (int oy = 0; oy < H; oy++)
         for (int ox = 0; ox < W; ox++) {
             const int sx = A.flip ? W - 1 - ox : ox, sy = A.flip ? H - 1 - oy : oy;
-            A.fb[oy * W + ox] = pal[A.video_ram[(sx + 11) * 256 + 255 - sy]];
+            A.shown[oy * W + ox] = A.video_ram[(sx + 11) * 256 + 255 - sy];
         }
+}
+
+static const uint16_t *frame_row(int y)
+{
+    static uint16_t row[W];
+    const uint16_t *pal = A.palette + A.shown_bank;
+    for (int x = 0; x < W; x++) row[x] = pal[A.shown[y * W + x]];
+    return row;
 }
 
 bool arc_init(void)
 {
-    if (!(A_ = (struct state *)calloc(1, sizeof(struct state))) || !(A.fb = (uint16_t *)calloc(W * H, 2))) return false;
-    uint8_t *g = (uint8_t *)calloc(1, 0x8000);
-    if (!g || !ARC_LOAD(kMain, A.rom, sizeof A.rom) || !ARC_LOAD(kMcu, A.mcu_rom, sizeof A.mcu_rom) || !ARC_LOAD(kGfx, g, 0x8000))
-        return false;
-    for (int f = 0; f < 0x4000; f++) {  // two ROM halves: 4 bits a pixel, 4 pixels a pair of bytes
-        uint8_t v1 = g[f], v2 = g[f + 0x4000];
-        for (int p = 3; p >= 0; p--) {
-            A.gfx[f * 4 + p] = (uint8_t)((v1 & 1) | ((v1 & 0x10) >> 3) | ((v2 & 1) << 2) | ((v2 & 0x10) >> 1));
-            v1 >>= 1;
-            v2 >>= 1;
+    if (!(A_ = (struct state *)calloc(1, sizeof(struct state))) || !(A.shown = (uint8_t *)calloc(W, H))) return false;
+    if (!(A.rom = ARC_ROM_BLOB("main", kMain, 0x8000)) || !ARC_LOAD(kMcu, A.mcu_rom, sizeof A.mcu_rom)) return false;
+    arc_blob b;
+    if (arc_blob_begin(&b, "gfx", 0x10000, ARC_ROM_KEY(kGfx, 1))) {
+        uint8_t *g = (uint8_t *)calloc(1, 0x8000);
+        if (!g || !ARC_LOAD(kGfx, g, 0x8000)) b.err = true;
+        uint8_t t[256];
+        for (int f = 0; f < 0x4000 && !b.err; f++) {   // two ROM halves: 4 bits a pixel, 4 pixels a pair of bytes
+            uint8_t v1 = g[f], v2 = g[f + 0x4000];
+            for (int p = 3; p >= 0; p--) {
+                t[(f * 4 + p) & 255] = (uint8_t)((v1 & 1) | ((v1 & 0x10) >> 3) | ((v2 & 1) << 2) | ((v2 & 0x10) >> 1));
+                v1 >>= 1;
+                v2 >>= 1;
+            }
+            if ((f & 63) == 63) arc_blob_write(&b, (uint32_t)(f - 63) * 4, t, 256);
         }
+        free(g);
     }
-    free(g);
-    create_palette();
+    if (!(A.gfx = arc_blob_done(&b, "gfx")) || !create_palette()) return false;
+    arc_frame_row_hook = frame_row;
     A.cpu.read = main_read;
     A.cpu.write = main_write;
     A.cpu.in = in_ff;
@@ -322,7 +345,7 @@ int arc_run_frame(const int16_t **audio)
     return A.naudio;
 }
 
-const uint16_t *arc_frame(void) { return A.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 void arc_input(const arc_in *in)
 {

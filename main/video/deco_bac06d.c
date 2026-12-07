@@ -71,6 +71,9 @@ static int tile_offset(const bac06_layer *l, int tx, int ty, int ts)
     }
 }
 
+static int band0 = 0, band1 = 256;
+void bac06_band(int y0, int y1) { band0 = y0, band1 = y1; }
+
 void bac06_draw(const bac06_layer *l, const bac06_gfx *g, bool trans, bool priority, uint16_t *dest)
 {
     const int ts = (l->control_0[0] & 1) ? 8 : 16;
@@ -83,7 +86,7 @@ void bac06_draw(const bac06_layer *l, const bac06_gfx *g, bool trans, bool prior
     const int mx = w - 1, my = h - 1;
     const bool rs = l->control & 4, cs = l->control & 8;
     if (priority) trans = true;
-    for (int y = 0; y < 256; y++) {
+    for (int y = band0; y < band1; y++) {
         const int ro = rs ? (int)l->rowscroll[(y / l->row_block) & 0xff] : 0;
         for (int x = 0; x < 256; x++) {
             const int co = cs ? (int)l->colscroll[(x / l->col_block) & 0x0f] : 0;
@@ -94,7 +97,7 @@ void bac06_draw(const bac06_layer *l, const bac06_gfx *g, bool trans, bool prior
             if (priority) {
                 if (!(pen & 8)) continue;
             } else if (trans && pen == 0) continue;
-            dest[y * 256 + x] = (uint16_t)((uint16_t)(((at >> 12) & l->color_mask) << 4) + l->color_add + pen);
+            dest[(y - band0) * 256 + x] = (uint16_t)((uint16_t)(((at >> 12) & l->color_mask) << 4) + l->color_add + pen);
         }
     }
 }
@@ -126,12 +129,12 @@ void bac06_draw_sprites(const bac06_chip *b, const bac06_gfx *g, uint8_t pri_mas
             const int top = (py - 16 * multi) & 0x1ff;
             for (int r = 0; r < 16; r++) {
                 const int y = top + r;
-                if (y < 0 || y >= 256) continue;
+                if (y < 0 || y >= 256 || y < band0 || y >= band1) continue;
                 for (int c = 0; c < 16; c++) {
                     const int x = px + c;
                     if (x < 0 || x >= 256) continue;
                     const uint8_t pen = pix[(fy ? 15 - r : r) * 16 + (fx ? 15 - c : c)];
-                    if (pen) dest[y * 256 + x] = (uint16_t)(base + pen);
+                    if (pen) dest[(y - band0) * 256 + x] = (uint16_t)(base + pen);
                 }
             }
             multi--;

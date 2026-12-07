@@ -22,11 +22,17 @@
 #define PF_REGION 0x80000
 #define SPR_REGION 0x100000
 #define MO_W 512
+// ARC_SMALL (the CYD's 320-wide panel): every other column kept
+#if ARC_SMALL
+#define XS 2
+#else
+#define XS 1
+#endif
 #define MO_H 512
 #define MO_NONE 0xffff
 
 static const char *const kSets[] = { "shuuz", "shuuz2", NULL };
-const arc_info arc_game = { "shuuz", "Shuuz", "Atari Games", 1990, W, H, FPS, RATE, kSets,
+const arc_info arc_game = { "shuuz", "Shuuz", "Atari Games", 1990, W / XS, H, FPS, RATE, kSets,
                             { "BOTON 1", "BOTON 2", NULL }, ARC_JOY_8WAY };
 
 static const arc_rom kMain[] = {{"136083-4010.23p", 0x20000, 0, 0x1c2459f8}, {"136083-4011.13p", 0x20000, 1, 0x6db53a85}};
@@ -54,14 +60,13 @@ static const atari_mo_config kMoCfg = {
 };
 
 static struct state {
-    uint16_t rom[0x20000];
-    uint8_t *pf_gfx, *spr_gfx, *oki_rom;
+    const uint8_t *rom, *pf_gfx, *spr_gfx, *oki_rom;   // blobs (the graphics as in the ROMs: inverted)
     okim6295d oki;
     atari_mo mo;
     uint16_t playfield[0x1000], pf_ext[0x1000], eof[0x40], slip[0x40], ram[0x4000], vad[0x20], pal_ram[0x400];
     uint8_t eeprom[0x800];
     uint16_t pal[0x400];
-    uint16_t mo_index[W * H];
+    uint16_t mo_index[8 * W];          // the band of 8 lines's
     int scanline, irq_scanline, line_clip0, line_clip1;
     bool hblank, eeprom_unlocked, irq_armed, service;
     uint32_t pf0_xscroll, pf1_xscroll, pf0_yscroll, mo_xscroll, mo_yscroll;
@@ -72,7 +77,7 @@ static struct state {
     int32_t last_oki;
     int16_t audio[1024];
     int naudio;
-    uint16_t fb[W * H];
+    arc_fb fb;
 } *S_;
 #define S (*S_)
 
@@ -131,7 +136,7 @@ static uint16_t vad_r(int o)
 static uint16_t read16(uint32_t a)
 {
     a &= 0xffffff;
-    if (a < 0x40000) return S.rom[a >> 1];
+    if (a < 0x40000) return (uint16_t)(S.rom[a & ~1u] << 8 | S.rom[a | 1u]);
     if (a >= 0x100000 && a <= 0x100fff) return (uint16_t)(0xff00 | S.eeprom[(a & 0xfff) >> 1]);
     if (a >= 0x103000 && a <= 0x103003) {
         const int w = (a >> 1) & 1;
@@ -220,8 +225,8 @@ static void mo_tile(void *u, int code, int color, bool hflip, bool vflip, int x,
         for (int c = 0; c < 8; c++) {
             const int tx = sx + c;
             if (tx < 0 || tx >= W) continue;
-            const unsigned pen = arc_gfx_px(&kSprL, S.spr_gfx, SPR_REGION, code, hflip ? 7 - c : c, srow);
-            if (pen) S.mo_index[ty * W + tx] = (uint16_t)(color + pen);
+            const unsigned pen = arc_gfx_px(&kSprL, S.spr_gfx, SPR_REGION, code, hflip ? 7 - c : c, srow) ^ 15;
+            if (pen) S.mo_index[(ty & 7) * W + tx] = (uint16_t)(color + pen);
         }
     }
 }
@@ -232,7 +237,7 @@ static void mo_band(int line)
     S.line_clip0 = line;
     S.line_clip1 = line + 7 < H - 1 ? line + 7 : H - 1;
     for (int y = line; y <= S.line_clip1; y++)
-        for (int x = 0; x < W; x++) S.mo_index[y * W + x] = MO_NONE;
+        for (int x = 0; x < W; x++) S.mo_index[(y & 7) * W + x] = MO_NONE;
     const int band = atari_mo_band_for_line(&S.mo, line, (int)S.mo_yscroll);
     atari_mo_draw_band(&S.mo, &S.ram[(0x3fd000 - 0x3f8000) >> 1], S.slip, band, (int)S.mo_xscroll, (int)S.mo_yscroll, -1, &lk, mo_tile, NULL);
 }
@@ -241,16 +246,16 @@ static void render_line(int line)
 {
     const int scrollx = (int)(S.pf0_xscroll + (S.pf1_xscroll & 7)), sy = (line + (int)S.pf0_yscroll) & 0x1ff;
     const int row = sy >> 3, prow = sy & 7;
-    uint16_t *d = S.fb + line * W;
-    for (int x = 0; x < W; x++) {
+    uint16_t *d = arc_fb_row(&S.fb, line);
+    for (int x = 0; x < W; x += XS) {
         const int sx = (x + scrollx) & 0x1ff;
         const int t = (sx >> 3) * 64 + row;
         const uint16_t data = S.playfield[t];
         int col = sx & 7;
         if (data & 0x8000) col = 7 - col;
-        const unsigned pen = arc_gfx_px(&kPfL, S.pf_gfx, PF_REGION, data & 0x3fff, col, prow);
+        const unsigned pen = arc_gfx_px(&kPfL, S.pf_gfx, PF_REGION, data & 0x3fff, col, prow) ^ 15;
         int index = 0x100 + ((S.pf_ext[t] >> 8) & 0x0f) * 16 + (int)pen;
-        const uint16_t obj = S.mo_index[line * W + x];
+        const uint16_t obj = S.mo_index[(line & 7) * W + x];
         if (obj != MO_NONE) {
             const bool o13 = (index & 0xf0) == 0xf0;
             const bool mopf = ((index & 0x80) ? ((obj & 0xc0) == 0xc0) : ((obj & 0xc0) != 0xc0)) && !o13;
@@ -259,35 +264,23 @@ static void render_line(int line)
                 else if (obj & 0x01) index |= 0x200;
             }
         }
-        d[x] = S.pal[index & 0x3ff];
+        d[x / XS] = S.pal[index & 0x3ff];
     }
 }
 
 // ---------------------------------------------------------------------------
 
+static const uint16_t *frame_row(int y) { return arc_fb_row(&S.fb, y); }
+
 bool arc_init(void)
 {
     if (!(S_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    uint8_t *prog = (uint8_t *)calloc(1, 0x40000), *t = (uint8_t *)malloc(0x20000);
-    S.pf_gfx = (uint8_t *)calloc(1, PF_REGION);
-    S.spr_gfx = (uint8_t *)calloc(1, SPR_REGION);
-    S.oki_rom = (uint8_t *)calloc(1, 0x40000);
-    if (!prog || !t || !S.pf_gfx || !S.spr_gfx || !S.oki_rom) return false;
-    bool ok = true;
-    for (int i = 0; i < 2 && ok; i++) {             // the even and odd bytes
-        arc_rom r = kMain[i];
-        r.offset = 0;
-        memset(t, 0, 0x20000);
-        ok = arc_load(&r, 1, t, 0x20000);
-        for (uint32_t b = 0; b < 0x20000; b++) prog[(kMain[i].offset & ~1u) + b * 2 + (kMain[i].offset & 1u)] = t[b];
-    }
-    for (int i = 0; i < 0x40000; i += 2) S.rom[i >> 1] = (uint16_t)(prog[i] << 8 | prog[i + 1]);
-    free(prog);
-    free(t);
-    ok = ok && ARC_LOAD(kPf, S.pf_gfx, PF_REGION) && ARC_LOAD(kSpr, S.spr_gfx, SPR_REGION) && ARC_LOAD(kOki, S.oki_rom, 0x40000);
-    if (!ok) return false;
-    for (int i = 0; i < PF_REGION; i++) S.pf_gfx[i] = (uint8_t)~S.pf_gfx[i];    // ROMREGION_INVERT
-    for (int i = 0; i < SPR_REGION; i++) S.spr_gfx[i] = (uint8_t)~S.spr_gfx[i];
+    arc_blob b;
+    if (arc_blob_begin(&b, "program", 0x40000, ARC_ROM_KEY(kMain, 0)) && !arc_blob_load_pair(&b, &kMain[0], &kMain[1], 0))
+        return false;
+    if (!(S.rom = arc_blob_end(&b)) || !(S.pf_gfx = ARC_ROM_BLOB("pf", kPf, PF_REGION)) ||
+        !(S.spr_gfx = ARC_ROM_BLOB("mo", kSpr, SPR_REGION)) || !(S.oki_rom = ARC_ROM_BLOB("oki", kOki, 0x40000)))
+        return false;
     memset(S.eeprom, 0xff, sizeof S.eeprom);
     okid_init(&S.oki, OKI_CLOCK, true, S.oki_rom, 0x40000);
     atari_mo_init(&S.mo, &kMoCfg, W + 8, H + 8);
@@ -295,6 +288,8 @@ bool arc_init(void)
     cpu.read_word = cpu_rd;
     cpu.write_word = cpu_wr;
     cpu.cycles = cpu_cyc;
+    if (!arc_fb_init(&S.fb, W / XS, H)) return false;   // (the picture last)
+    arc_frame_row_hook = frame_row;
     arc_reset();
     return true;
 }
@@ -311,7 +306,7 @@ void arc_reset(void)
     memset(S.vad, 0, sizeof S.vad);
     memset(S.pal_ram, 0, sizeof S.pal_ram);
     memset(S.pal, 0, sizeof S.pal);
-    for (int i = 0; i < W * H; i++) S.mo_index[i] = MO_NONE;
+    for (int i = 0; i < 8 * W; i++) S.mo_index[i] = MO_NONE;
     S.scanline = 0;
     S.hblank = S.eeprom_unlocked = S.irq_armed = false;
     S.pf0_xscroll = S.pf1_xscroll = S.pf0_yscroll = S.mo_xscroll = S.mo_yscroll = 0;
@@ -351,7 +346,7 @@ int arc_run_frame(const int16_t **audio)
     return S.naudio;
 }
 
-const uint16_t *arc_frame(void) { return S.fb; }
+const uint16_t *arc_frame(void) { return arc_fb_whole(&S.fb); }
 
 void arc_input(const arc_in *in)
 {

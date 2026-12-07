@@ -157,8 +157,16 @@ static const arc_rom kSprites[] = {
 #define CROP_Y (SPELUNKER ? 128 : 0)
 #endif
 #define SPRITE_ROM (SPRITES * 32 * 3)
+// ARC_SMALL (the CYD, whose panel shows every other column of a picture
+// over 360 wide): the 384-wide ones kept so, XS = 2
+#if ARC_SMALL && W > 360
+#define XS 2
+#else
+#define XS 1
+#endif
+#define FW (W / XS)
 
-const arc_info arc_game = { ID, TITLE, "Irem", YEAR, W, H, FPS, RATE, kSets, BUTTONS, JOY };
+const arc_info arc_game = { ID, TITLE, "Irem", YEAR, FW, H, FPS, RATE, kSets, BUTTONS, JOY };
 
 static const int kX8[8] = {0, 1, 2, 3, 4, 5, 6, 7};
 static const int kY8[8] = {0, 8, 16, 24, 32, 40, 48, 56};
@@ -395,7 +403,7 @@ static inline uint16_t *px_at(int x, int y)
 {
     x -= CROP_X;
     y -= CROP_Y;
-    return x >= 0 && x < W && y >= 0 && y < H ? arc_fb_row(&M.fb, y) + x : NULL;
+    return x >= 0 && x < W && y >= 0 && y < H && !(x % XS) ? arc_fb_row(&M.fb, y) + x / XS : NULL;
 }
 
 static void sprite_tile(int code, int color, bool fx, bool fy, int px, int py, int min_y)
@@ -471,31 +479,31 @@ static void update_video(void)
     bool front, zero;
     for (int Y = 0; Y < H; Y++) {
         uint16_t *out = arc_fb_row(&M.fb, Y);
-        for (int x = 0; x < W; x++) {
+        for (int x = 0; x < W; x += XS) {
             const int X = x + CROP_X;
-            out[x] = layer_px(Y < 48 ? X : (X + M.scroll_x) & 511, Y, &front, &zero);
+            out[x / XS] = layer_px(Y < 48 ? X : (X + M.scroll_x) & 511, Y, &front, &zero);
         }
     }
     draw_sprites(1, 1, 0x1f, 0, 0, 48);
     for (int Y = 48; Y < H; Y++) {
         uint16_t *out = arc_fb_row(&M.fb, Y);
-        for (int x = 0; x < W; x++) {
+        for (int x = 0; x < W; x += XS) {
             const uint16_t c = layer_px((x + CROP_X + M.scroll_x) & 511, Y, &front, &zero);
-            if (front) out[x] = c;
+            if (front) out[x / XS] = c;
         }
     }
 #elif LDRUN
     bool front, zero;
     for (int Y = 0; Y < H; Y++) {
         uint16_t *out = arc_fb_row(&M.fb, Y);
-        for (int x = 0; x < W; x++) out[x] = layer_px(x + CROP_X, Y, &front, &zero);
+        for (int x = 0; x < W; x += XS) out[x / XS] = layer_px(x + CROP_X, Y, &front, &zero);
     }
     draw_sprites(1, 1, 0x0f, 0x10, 0, 0);
     for (int Y = 0; Y < H; Y++) {
         uint16_t *out = arc_fb_row(&M.fb, Y);
-        for (int x = 0; x < W; x++) {
+        for (int x = 0; x < W; x += XS) {
             const uint16_t c = layer_px(x + CROP_X, Y, &front, &zero);
-            if (front && !zero) out[x] = c;
+            if (front && !zero) out[x / XS] = c;
         }
     }
     draw_sprites(1, 1, 0x0f, 0x10, 0x10, 0);
@@ -504,7 +512,7 @@ static void update_video(void)
     for (int Y = CROP_Y; Y < CROP_Y + H; Y++) {
         uint16_t *out = arc_fb_row(&M.fb, Y - CROP_Y);
         const int ly = (Y + M.scroll_y) & 511;
-        for (int x = 0; x < W; x++) {
+        for (int x = 0; x < W; x += XS) {
             const int lx = (x + CROP_X + M.scroll_x) & 511, off = (ly >> 3) * 64 + (lx >> 3);
             const uint8_t color = MEM(0xa001 + off * 2);
 #if ARC_VARIANT == 2
@@ -512,18 +520,18 @@ static void update_video(void)
 #else
             const int code = MEM(0xa000 + off * 2) + ((color & 0x10) << 4) + ((color & 0x20) << 6) + ((color & 0xc0) << 3);
 #endif
-            out[x] = M.palette[((M.pal_bank | (color & 0x0f)) << 3) + arc_gfx_px(&kTileL, M.tiles, 0x18000, code, lx & 7, ly & 7)];
+            out[x / XS] = M.palette[((M.pal_bank | (color & 0x0f)) << 3) + arc_gfx_px(&kTileL, M.tiles, 0x18000, code, lx & 7, ly & 7)];
         }
     }
     draw_sprites(2, SPRITES_SP, 0x1f, 0, 0, 0);
     for (int y = 0; y < H; y++) {
         uint16_t *out = arc_fb_row(&M.fb, y);
-        for (int x = 0; x < W; x++) {
+        for (int x = 0; x < W; x += XS) {
             const int off = (y >> 3) * 32 + x / 12;
             const uint8_t color = MEM(0xc801 + off * 2);
             const int code = MEM(0xc800 + off * 2) + ((color & 0x10) << 4);
             const unsigned pen = arc_gfx_px(&kCharL, M.chars, 0xc000, code, x % 12, y & 7);
-            if (pen) out[x] = M.palette[((M.pal_bank | (color & 0x0f)) << 3) + pen];
+            if (pen) out[x / XS] = M.palette[((M.pal_bank | (color & 0x0f)) << 3) + pen];
         }
     }
 #endif
@@ -560,8 +568,7 @@ static void build_palette(const uint8_t *prom)
 
 bool arc_init(void)
 {
-    if (!(M_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&M.fb, W, H)) return false;
-    arc_frame_row_hook = frame_row;
+    if (!(M_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
     uint8_t *prom = (uint8_t *)calloc(1, 0x800);
     if (!prom || !ARC_LOAD(kPal, prom, 0x800)) return false;
     build_palette(prom);
@@ -592,6 +599,9 @@ bool arc_init(void)
 #else
     if (!(M.chars = ARC_ROM_BLOB("chars", kChars, CHARS * 24))) return false;
 #endif
+    // the picture last (the buffers gone by then: the CYD's heap)
+    if (!arc_fb_init(&M.fb, FW, H)) return false;
+    arc_frame_row_hook = frame_row;
     M.main.read = main_read;
     M.main.write = main_write;
     M.main.in = main_in;

@@ -76,11 +76,12 @@ static const int kY[32] = {0, 8, 16, 24, 32, 40, 48, 56, 128, 136, 144, 152, 160
 static struct {
     zd_z80 main, sound;
     ay8910 ay[3];
-    uint8_t *rom, *opcodes, *sound_rom, *bg_map;
-    uint8_t *chars, *tiles, *sprites, *big;
+    // the ROMs and the decoded graphics are blobs (the CYD: in the flash)
+    const uint8_t *rom, *opcodes, *sound_rom, *bg_map;
+    const uint8_t *chars, *tiles, *sprites, *big;
     uint8_t ram[0x1000], screen_ram[0x800], sprite_ram[0x80], pal_ram[0x100], sound_ram[0x800];
     uint16_t palette[0x80];
-    uint16_t *fb;                   // (on the heap: PSRAM where there is one)
+    arc_fb fb;                      // (in bands when the heap is in pieces)
     uint8_t in0, in1, in2, dsw_a, dsw_b, sound_latch, background, sprite_control[2];
     bool background_on, nmi_enabled, flip;
     double main_debt, sound_debt;
@@ -258,9 +259,9 @@ static inline void put(int sx, int sy, uint16_t c)
     const int y = sy - 16;
     if (y < 0 || y >= 224) return;
 #if CALORIE
-    B.fb[y * 256 + sx] = c;
+    arc_fb_row(&B.fb, y)[sx] = c;
 #else
-    B.fb[sx * 224 + (223 - y)] = c;
+    arc_fb_row(&B.fb, sx)[223 - y] = c;
 #endif
 }
 
@@ -294,7 +295,8 @@ static void update_video(void)
                 for (int c = 0; c < 16; ++c) put(tx + c, ty + r, B.palette[color + g[r * 16 + (fx ? 15 - c : c)]]);
         }
     } else {
-        for (int i = 0; i < 256 * 224; i++) B.fb[i] = B.palette[0];
+        for (int y = 0; y < B.fb.h; y++)
+            for (int x = 0; x < B.fb.w; x++) arc_fb_row(&B.fb, y)[x] = B.palette[0];
     }
     for (int f = 0; f < 0x400; ++f) {
         const uint8_t attr = B.screen_ram[0x400 + f];
@@ -348,40 +350,68 @@ static arc_layout layout(int size, int total, int plane_bytes, int element_bytes
     return l;
 }
 
+static const uint8_t *gfx_blob(const char *name, const arc_layout *l, const uint8_t *gfx, size_t len, uint32_t key)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(l->total * l->width * l->height), key)) arc_blob_gfx(&b, l, gfx, len, 0);
+    return arc_blob_done(&b, name);
+}
+
+static const uint16_t *frame_row(int y) { return arc_fb_row(&B.fb, y); }
+
 bool arc_init(void)
 {
-    B.fb = (uint16_t *)calloc(256 * 224, 2);
-    B.rom = (uint8_t *)malloc(0x10000);
-    B.sound_rom = (uint8_t *)malloc(0x4000);
-    B.bg_map = (uint8_t *)calloc(1, 0x2000);
-    const size_t gsz = (size_t)SPRITES * 32 * 3;
-    uint8_t *gfx = (uint8_t *)calloc(1, gsz > (size_t)CHARS * 24 ? gsz : (size_t)CHARS * 24);
-    if (!B.fb || !B.rom || !B.sound_rom || !B.bg_map || !gfx) return false;
-    memset(B.rom, 0xff, 0x10000);
-    memset(B.sound_rom, 0xff, 0x4000);
-    if (!ARC_LOAD(kMain, B.rom, 0x10000) || !ARC_LOAD(kSound, B.sound_rom, 0x4000) || !ARC_LOAD(kMap, B.bg_map, 0x2000))
+    if (!(B.sound_rom = ARC_ROM_BLOB_FILL("sound", kSound, 0x4000, 0xff)) || !(B.bg_map = ARC_ROM_BLOB("bgmap", kMap, 0x2000)))
         return false;
 #if CALORIE
-    B.opcodes = (uint8_t *)malloc(0x8000);
-    if (!B.opcodes) return false;
-    sega_decrypt_type2(B.rom, 0x8000, SEGA2_317_000X, 0, B.rom, B.opcodes);
+    {   // decrypted (the data in place, the opcodes beside), then blobs
+        uint8_t *rom = (uint8_t *)malloc(0x10000), *op = (uint8_t *)malloc(0x8000);
+        bool ok = rom && op;
+        if (ok) {
+            memset(rom, 0xff, 0x10000);
+            ok = ARC_LOAD(kMain, rom, 0x10000);
+        }
+        if (ok) sega_decrypt_type2(rom, 0x8000, SEGA2_317_000X, 0, rom, op);
+        arc_blob b;
+        if (ok && arc_blob_begin(&b, "main", 0x10000, ARC_ROM_KEY(kMain, 0x10000))) arc_blob_write(&b, 0, rom, 0x10000);
+        if (ok) ok = (B.rom = arc_blob_done(&b, "main")) != NULL;
+        if (ok && arc_blob_begin(&b, "opcodes", 0x8000, ARC_ROM_KEY(kMain, 0x8000))) arc_blob_write(&b, 0, op, 0x8000);
+        if (ok) ok = (B.opcodes = arc_blob_done(&b, "opcodes")) != NULL;
+        free(rom);
+        free(op);
+        if (!ok) return false;
+    }
+#else
+    if (!(B.rom = ARC_ROM_BLOB_FILL("main", kMain, 0x10000, 0xff))) return false;
 #endif
+    const size_t gsz = (size_t)SPRITES * 32 * 3;
+    uint8_t *gfx = (uint8_t *)calloc(1, gsz > (size_t)CHARS * 24 ? gsz : (size_t)CHARS * 24);
+    if (!gfx) return false;
     arc_layout l = layout(8, CHARS, CHARS * 8, 8);
-    memset(gfx, 0, (size_t)CHARS * 24);
-    if (!ARC_LOAD(kChars, gfx, (size_t)CHARS * 24) || !(B.chars = arc_gfx_decode(&l, gfx, (size_t)CHARS * 24))) return false;
+    bool ok = ARC_LOAD(kChars, gfx, (size_t)CHARS * 24) &&
+              (B.chars = gfx_blob("chars", &l, gfx, (size_t)CHARS * 24, ARC_ROM_KEY(kChars, 1)));
     l = layout(16, TILES, TILES * 32, 32);
     memset(gfx, 0, (size_t)TILES * 96);
-    if (!ARC_LOAD(kTiles, gfx, (size_t)TILES * 96) || !(B.tiles = arc_gfx_decode(&l, gfx, (size_t)TILES * 96))) return false;
+    ok = ok && ARC_LOAD(kTiles, gfx, (size_t)TILES * 96) &&
+         (B.tiles = gfx_blob("tiles", &l, gfx, (size_t)TILES * 96, ARC_ROM_KEY(kTiles, 2)));
     l = layout(16, SPRITES, SPRITES * 32, 32);
     memset(gfx, 0, gsz);
-    if (!ARC_LOAD(kSprites, gfx, gsz) || !(B.sprites = arc_gfx_decode(&l, gfx, gsz))) return false;
-    // 32x32 sprites: the second half of each plane, (mask + 1) of them
-    const int big = SPRITES / 4;
-    memmove(gfx, gfx + 0x40 * big, gsz - 0x40 * (size_t)big);
-    memset(gfx + gsz - 0x40 * (size_t)big, 0, 0x40 * (size_t)big);
-    l = layout(32, BIG_MASK + 1, big * 128, 128);
-    if (!(B.big = arc_gfx_decode(&l, gfx, gsz))) return false;
+    ok = ok && ARC_LOAD(kSprites, gfx, gsz) && (B.sprites = gfx_blob("sprites", &l, gfx, gsz, ARC_ROM_KEY(kSprites, 3)));
+    if (ok) {   // 32x32 sprites: the second half of each plane, (mask + 1) of them
+        const int big = SPRITES / 4;
+        memmove(gfx, gfx + 0x40 * big, gsz - 0x40 * (size_t)big);
+        memset(gfx + gsz - 0x40 * (size_t)big, 0, 0x40 * (size_t)big);
+        l = layout(32, BIG_MASK + 1, big * 128, 128);
+        ok = (B.big = gfx_blob("big", &l, gfx, gsz, ARC_ROM_KEY(kSprites, 4))) != NULL;
+    }
     free(gfx);
+    // the picture last (the buffers gone by then: the CYD's heap)
+#if CALORIE
+    if (!ok || !arc_fb_init(&B.fb, 256, 224)) return false;
+#else
+    if (!ok || !arc_fb_init(&B.fb, 224, 256)) return false;
+#endif
+    arc_frame_row_hook = frame_row;
     B.dsw_a = DSW_A;
     B.dsw_b = DSW_B;
 
@@ -450,7 +480,7 @@ int arc_run_frame(const int16_t **audio)
     return B.naudio;
 }
 
-const uint16_t *arc_frame(void) { return B.fb; }
+const uint16_t *arc_frame(void) { return arc_fb_whole(&B.fb); }
 
 void arc_input(const arc_in *in)
 {

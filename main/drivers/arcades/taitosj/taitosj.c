@@ -91,7 +91,8 @@ static struct state {
     bool zaccept, zready, busreq;
 #endif
     ay8910 ay[4];
-    uint8_t main_rom[0x9000], sound_rom[0x4000], gfx[0x8000], ram[RAM_SIZE], sound_ram[0x400];
+    const uint8_t *main_rom;            // a blob (the CYD: in the flash)
+    uint8_t sound_rom[0x4000], gfx[0x8000], ram[RAM_SIZE], sound_ram[0x400];
     uint8_t order[32][4], palette_ram[0x80], collision[4], scroll[6], colorbank[2], in0, in1, in2, in4, dsw_a, dsw_b, dsw_c;
     uint16_t scroll_y[0x60], gfx_pos;
     uint16_t palette[64];
@@ -99,8 +100,7 @@ static struct state {
     uint8_t priority, sound_latch, rom_bank, video_mode, dac_out, dac_vol;
     int32_t dac_mixed;
     bool semaphore, nmi0, nmi1;
-    uint16_t *fb;
-    uint8_t screen[W * H];              // pens: coloured when the frame is taken (dsp-cpp's framebuffer())
+    uint8_t *screen;                    // (its own block: the CYD's heap is in pieces) pens: coloured as the frame is shown, with the palette at its end (frame_row)
     int sound_irq_counter;
     int64_t audio_acc;
     int16_t audio[1024];
@@ -108,7 +108,7 @@ static struct state {
 } *T_;
 #define T (*T_)
 
-static uint8_t main_rom(uint32_t o) { return o < sizeof T.main_rom ? T.main_rom[o] : 0; }
+static uint8_t main_rom(uint32_t o) { return o < 0x9000 ? T.main_rom[o] : 0; }
 
 // the AYs' ports: read on a read of the register (AY 0: the DIP switches B
 // and C), written on a write to it and when their direction changes (0xff
@@ -500,11 +500,20 @@ static void update_video(void)
 static uint8_t in_ff(void *u, uint16_t p) { (void)u, (void)p; return 0xff; }
 static void out_nop(void *u, uint16_t p, uint8_t v) { (void)u, (void)p, (void)v; }
 
+// a row of the picture: the pens with the palette at the frame's end (dsp-cpp's framebuffer())
+static const uint16_t *frame_row(int y)
+{
+    static uint16_t row[W];
+    for (int x = 0; x < W; x++) row[x] = T.palette[T.screen[y * W + x] & 0x3f];
+    return row;
+}
+
 bool arc_init(void)
 {
-    if (!(T_ = (struct state *)calloc(1, sizeof(struct state))) || !(T.fb = (uint16_t *)calloc(W * H, 2))) return false;
+    if (!(T_ = (struct state *)calloc(1, sizeof(struct state))) || !(T.screen = (uint8_t *)calloc(W, H))) return false;
+    arc_frame_row_hook = frame_row;
     uint8_t prom[0x100];
-    if (!ARC_LOAD(kMain, T.main_rom, sizeof T.main_rom) || !ARC_LOAD(kSound, T.sound_rom, sizeof T.sound_rom) ||
+    if (!(T.main_rom = ARC_ROM_BLOB("main", kMain, 0x9000)) || !ARC_LOAD(kSound, T.sound_rom, sizeof T.sound_rom) ||
         !ARC_LOAD(kChars, T.gfx, sizeof T.gfx) || !ARC_LOAD(kProm, prom, sizeof prom))
         return false;
 #if ELEVATOR
@@ -572,7 +581,7 @@ void arc_reset(void)
     T.semaphore = T.nmi0 = T.nmi1 = false;
     T.sound_irq_counter = 0;
     T.audio_acc = 0;
-    memset(T.screen, 0, sizeof T.screen);
+    memset(T.screen, 0, W * H);
 }
 
 int arc_run_frame(const int16_t **audio)
@@ -590,12 +599,11 @@ int arc_run_frame(const int16_t **audio)
         m6805d_run(&T.mcu, (int)(MCU_CLOCK / FPS / SCANLINES));
 #endif
     }
-    for (int i = 0; i < W * H; i++) T.fb[i] = T.palette[T.screen[i] & 0x3f];   // (the palette at the frame's end)
     if (audio) *audio = T.audio;
     return T.naudio;
 }
 
-const uint16_t *arc_frame(void) { return T.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 void arc_input(const arc_in *in)
 {

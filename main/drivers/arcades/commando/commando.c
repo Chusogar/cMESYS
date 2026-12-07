@@ -45,10 +45,10 @@ static const int kTileY[16] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96,
 static struct state {
     zd_z80 main, sound;
     ym2203d ym0, ym1;
-    uint8_t *rom_data, *rom_opcode, *chars, *sprites, *tiles;
+    const uint8_t *rom_data, *rom_opcode, *chars, *sprites, *tiles;   // blobs (the CYD: in the flash)
     uint8_t ram[0x2000], char_ram[0x800], tile_ram[0x800], sprite_ram[0x200], sound_ram[0x4800];
     uint16_t palette[256];
-    uint16_t *fb;
+    arc_fb fb;                          // (in bands when the heap is in pieces)
     int scroll_x, scroll_y;
     bool flip, sound_reset_held;
     uint8_t sound_command, in0, in1, in2, dsw_a, dsw_b;
@@ -159,7 +159,7 @@ static void render_frame(void)
 {
     for (int fy = 0; fy < H; fy++) {
         const int by = (fy + (256 - C.scroll_y) + 1024) & 511;
-        for (int fx = 0; fx < W; fx++) C.fb[fy * W + fx] = bg_px((fx + 16 + C.scroll_x) & 511, by);
+        for (int fx = 0; fx < W; fx++) arc_fb_row(&C.fb, fy)[fx] = bg_px((fx + 16 + C.scroll_x) & 511, by);
     }
     for (int f = 0; f < 0x80; f++) {
         const uint8_t *s = &C.sprite_ram[f * 4];
@@ -178,7 +178,7 @@ static void render_frame(void)
                 if (p == 15) continue;
                 const int dx = x + (fx ? 15 - px : px);
                 if (dx < 0 || dx >= W) continue;
-                C.fb[dy * W + dx] = C.palette[128 + ((color + p) & 0x3f)];
+                arc_fb_row(&C.fb, dy)[dx] = C.palette[128 + ((color + p) & 0x3f)];
             }
         }
     }
@@ -196,33 +196,38 @@ static void render_frame(void)
                 if (p == 3) continue;
                 const int dx = x * 8 + (fx ? 7 - px : px) - 16;
                 if (dx < 0 || dx >= W) continue;
-                C.fb[dy * W + dx] = C.palette[192 + ((color + p) & 0x3f)];
+                arc_fb_row(&C.fb, dy)[dx] = C.palette[192 + ((color + p) & 0x3f)];
             }
         }
     }
     memcpy(C.sprite_ram, C.ram + 0x2000 - 0x200, 0x200);
 }
 
+static const uint16_t *frame_row(int y) { return arc_fb_row(&C.fb, y); }
+
 bool arc_init(void)
 {
     if (!(C_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    C.rom_data = (uint8_t *)calloc(1, 0xc000);
-    C.rom_opcode = (uint8_t *)calloc(1, 0xc000);
-    C.fb = (uint16_t *)calloc(W * H, 2);
-    uint8_t *gfx = (uint8_t *)calloc(1, 0x18000);
-    uint8_t prom[0x300];
-    if (!C.rom_data || !C.rom_opcode || !C.fb || !gfx) return false;
-    if (!ARC_LOAD(kMain, C.rom_data, 0xc000) || !ARC_LOAD(kSound, C.sound_ram, 0x4000) || !ARC_LOAD(kPal, prom, sizeof prom))
+    static uint8_t prom[0x300];         // (not on the stack: the CYD's is 6 KB)
+    if (!(C.rom_data = ARC_ROM_BLOB("main", kMain, 0xc000)) || !ARC_LOAD(kSound, C.sound_ram, 0x4000) ||
+        !ARC_LOAD(kPal, prom, sizeof prom))
         return false;
-    C.rom_opcode[0] = C.rom_data[0];
-    for (int f = 1; f < 0xc000; f++) C.rom_opcode[f] = bitswap8(C.rom_data[f], 3, 2, 1, 4, 7, 6, 5, 0);
+    arc_blob b;                         // the opcodes: the data's bits swapped
+    if (arc_blob_begin(&b, "opcodes", 0xc000, ARC_ROM_KEY(kMain, 1))) {
+        uint8_t t[256];
+        for (int f = 0; f < 0xc000; f++) {
+            t[f & 255] = f ? bitswap8(C.rom_data[f], 3, 2, 1, 4, 7, 6, 5, 0) : C.rom_data[0];
+            if ((f & 255) == 255) arc_blob_write(&b, (uint32_t)(f - 255), t, 256);
+        }
+    }
+    if (!(C.rom_opcode = arc_blob_done(&b, "opcodes"))) return false;
     arc_layout cl = { 8, 8, 1024, 2, 128, false, false, true, {4, 0}, kCharX, kCharY };
-    if (!ARC_LOAD(kChars, gfx, 0x4000) || !(C.chars = arc_gfx_decode(&cl, gfx, 0x4000))) return false;
     arc_layout sl = { 16, 16, 768, 4, 512, false, false, true, {0xc000 * 8 + 4, 0xc000 * 8, 4, 0}, kSprX, kY16x16 };
-    if (!ARC_LOAD(kSprites, gfx, 0x18000) || !(C.sprites = arc_gfx_decode(&sl, gfx, 0x18000))) return false;
     arc_layout tl = { 16, 16, 1024, 3, 256, false, false, true, {0, 0x8000 * 8, 0x8000 * 16}, kTileX, kTileY };
-    if (!ARC_LOAD(kTiles, gfx, 0x18000) || !(C.tiles = arc_gfx_decode(&tl, gfx, 0x18000))) return false;
-    free(gfx);
+    if (!(C.chars = ARC_GFX_ROMS("chars", kChars, 0x4000, &cl, 1)) || !(C.sprites = ARC_GFX_ROMS("sprites", kSprites, 0x18000, &sl, 2)) ||
+        !(C.tiles = ARC_GFX_ROMS("tiles", kTiles, 0x18000, &tl, 3)) || !arc_fb_init(&C.fb, W, H))
+        return false;
+    arc_frame_row_hook = frame_row;
     for (int i = 0; i < 256; i++) {
         const uint32_t r = (prom[i] & 15) * 255u / 15, g = (prom[i + 0x100] & 15) * 255u / 15, b = (prom[i + 0x200] & 15) * 255u / 15;
         C.palette[i] = arc_rgb565(r << 16 | g << 8 | b);
@@ -275,7 +280,7 @@ int arc_run_frame(const int16_t **audio)
     return C.naudio;
 }
 
-const uint16_t *arc_frame(void) { return C.fb; }
+const uint16_t *arc_frame(void) { return arc_fb_whole(&C.fb); }
 
 static uint8_t joy(unsigned b)
 {

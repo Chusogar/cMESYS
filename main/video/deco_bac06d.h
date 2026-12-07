@@ -33,5 +33,8 @@ void bac06_control1(bac06_layer *l, int pos, uint16_t v, bool dec1);
 // with bit 15 set, their pens with bit 3 set
 void bac06_draw(const bac06_layer *l, const bac06_gfx *g, bool trans, bool priority, uint16_t *dest);
 void bac06_draw_sprites(const bac06_chip *b, const bac06_gfx *g, uint8_t pri_mask, uint8_t pri_val, bool odd_frame, uint16_t *dest);
+// Only rows [y0, y1) of the 256x256 drawn, into dest from its first row (the
+// pictures made a band at a time: the CYD); 0, 256 the whole (the default)
+void bac06_band(int y0, int y1);
 
 #endif

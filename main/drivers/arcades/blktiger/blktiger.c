@@ -52,12 +52,14 @@ static struct state {
     zd_z80 main, sound;
     mcs51 mcu;
     ym2203d ym0, ym1;
-    uint8_t *rom;                       // 0000-7fff, then 16 banks of 16 KB
-    uint8_t *chars, *tiles, *sprites;
+    // blobs (the CYD: in the flash): the program (0000-7fff, then 16 banks of
+    // 16 KB), the sound ROM and the decoded graphics
+    const uint8_t *rom, *sound_rom, *chars, *tiles, *sprites;
     uint8_t scroll_ram[0x4000], tx_ram[0x800], pal_ram[0x800], wram[0x2000], sprite_buf[0x200];
-    uint8_t sound_rom[0x8000], sound_ram[0x800];
+    uint8_t sound_ram[0x800];
     uint16_t palette[0x400];
-    uint16_t *screen, *fb;              // 256x256 composition, visible rows 16..239
+    arc_fb screen;                      // 256x256 composition, visible rows 16..239 (frame_row)
+    bool shown_flip;
     uint8_t bank, soundlatch, i8751_latch, z80_latch;
     uint16_t scroll_x, scroll_y, scroll_bank;
     bool screen_layout, ch_on, bg_on, obj_on, flip, sound_reset;
@@ -221,13 +223,14 @@ static void bg_half(const uint16_t *mask)
         for (int x = 0; x < 256; x++) {
             int pen, group, color;
             bg_pixel(x, y, &pen, &group, &color);
-            if (!(mask[group] >> pen & 1)) B.screen[y * 256 + x] = B.palette[color * 16 + pen];
+            if (!(mask[group] >> pen & 1)) arc_fb_row(&B.screen, y)[x] = B.palette[color * 16 + pen];
         }
 }
 
 static void update_video(void)
 {
-    for (int i = 0; i < 256 * 256; i++) B.screen[i] = B.palette[0x3ff];
+    for (int y = 0; y < 256; y++)
+        for (int x = 0; x < 256; x++) arc_fb_row(&B.screen, y)[x] = B.palette[0x3ff];
     if (B.bg_on) bg_half(kBackTransMask);
     if (B.obj_on) {
         for (int offs = 0x200 - 4; offs >= 0; offs -= 4) {
@@ -245,7 +248,7 @@ static void update_video(void)
                     const int x = sx + c;
                     if (x < 0 || x >= 256) continue;
                     const int pen = g[r * 16 + (flip_x ? 15 - c : c)];
-                    if (pen != 15) B.screen[y * 256 + x] = B.palette[base + pen];
+                    if (pen != 15) arc_fb_row(&B.screen, y)[x] = B.palette[base + pen];
                 }
             }
         }
@@ -262,39 +265,36 @@ static void update_video(void)
             for (int r = 0; r < 8; r++)
                 for (int c = 0; c < 8; c++) {
                     const int pen = g[r * 8 + c];
-                    if (pen != 3) B.screen[(ty * 8 + r) * 256 + tx * 8 + c] = B.palette[base + pen];
+                    if (pen != 3) arc_fb_row(&B.screen, ty * 8 + r)[tx * 8 + c] = B.palette[base + pen];
                 }
         }
     }
-    for (int y = 0; y < H; y++) {
-        uint16_t *dst = &B.fb[y * W];
-        if (!B.flip) memcpy(dst, &B.screen[(y + 16) * 256], 256 * 2);
-        else {
-            const uint16_t *src = &B.screen[(239 - y) * 256];
-            for (int x = 0; x < 256; x++) dst[x] = src[255 - x];
-        }
-    }
+    B.shown_flip = B.flip;
+}
+
+// a row of the picture: the composition's (turned round when flipped)
+static const uint16_t *frame_row(int y)
+{
+    if (!B.shown_flip) return arc_fb_row(&B.screen, y + 16);
+    static uint16_t row[256];
+    const uint16_t *src = arc_fb_row(&B.screen, 239 - y);
+    for (int x = 0; x < 256; x++) row[x] = src[255 - x];
+    return row;
 }
 
 bool arc_init(void)
 {
     if (!(B_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    B.rom = (uint8_t *)calloc(1, 0x48000);
-    B.screen = (uint16_t *)calloc(256 * 256, 2);
-    B.fb = (uint16_t *)calloc(W * H, 2);
-    uint8_t *gfx = (uint8_t *)calloc(1, 0x40000);
-    if (!B.rom || !B.screen || !B.fb || !gfx) return false;
-    if (!ARC_LOAD(kMain, B.rom, 0x48000) || !ARC_LOAD(kSound, B.sound_rom, 0x8000)) return false;
+    if (!(B.rom = ARC_ROM_BLOB("main", kMain, 0x48000)) || !(B.sound_rom = ARC_ROM_BLOB("sound", kSound, 0x8000))) return false;
     mcs51_init(&B.mcu);
     B.mcu.clock = MCU_CLOCK;
     if (!ARC_LOAD(kMcu, B.mcu.rom, 0x1000)) return false;
     arc_layout cl = { 8, 8, 2048, 2, 128, false, false, false, {4, 0}, kCharX, kCharY };
-    if (!ARC_LOAD(kChars, gfx, 0x8000) || !(B.chars = arc_gfx_decode(&cl, gfx, 0x8000))) return false;
     arc_layout l16 = { 16, 16, 2048, 4, 512, false, false, false, {0x20000 * 8 + 4, 0x20000 * 8, 4, 0}, kX16, kY16 };
-    if (!ARC_LOAD(kTiles, gfx, 0x40000) || !(B.tiles = arc_gfx_decode(&l16, gfx, 0x40000))) return false;
-    memset(gfx, 0, 0x40000);
-    if (!ARC_LOAD(kSprites, gfx, 0x40000) || !(B.sprites = arc_gfx_decode(&l16, gfx, 0x40000))) return false;
-    free(gfx);
+    if (!(B.chars = ARC_GFX_ROMS("chars", kChars, 0x8000, &cl, 1)) || !(B.tiles = ARC_GFX_ROMS("tiles", kTiles, 0x40000, &l16, 2)) ||
+        !(B.sprites = ARC_GFX_ROMS("sprites", kSprites, 0x40000, &l16, 3)) || !arc_fb_init(&B.screen, 256, 256))
+        return false;
+    arc_frame_row_hook = frame_row;
     B.main.read = main_read;
     B.main.write = main_write;
     B.main.in = main_in;
@@ -371,7 +371,7 @@ int arc_run_frame(const int16_t **audio)
     return B.naudio;
 }
 
-const uint16_t *arc_frame(void) { return B.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 static uint8_t joy(unsigned b)
 {
