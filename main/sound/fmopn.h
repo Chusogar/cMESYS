@@ -51,7 +51,6 @@ typedef struct {
     struct { uint32_t fc[3]; uint8_t fn_h; uint8_t kcode[3]; uint32_t block_fnum[3]; } sl3_;
     int32_t bus_[4 + 8];
     int32_t dt_tab_[8][32];
-    uint32_t fn_table_[4096];
     uint32_t fn_max_, clock_;
     int rate_;
     double freqbase_;

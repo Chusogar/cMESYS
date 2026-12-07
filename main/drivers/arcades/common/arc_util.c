@@ -252,6 +252,24 @@ const uint8_t *arc_blob_done(arc_blob *b, const char *name)
     return p;
 }
 
+const uint8_t *arc_gfx_blob(const char *name, const uint8_t *raw, size_t rom_len, const arc_layout *l, uint32_t key)
+{
+    if (!raw) return NULL;
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(l->total * l->width * l->height), key)) arc_blob_gfx(&b, l, raw, rom_len, 0);
+    return arc_blob_done(&b, name);
+}
+
+const uint8_t *arc_gfx_roms(const char *name, const arc_rom *roms, int n, uint32_t rom_len, const arc_layout *l, uint32_t seed)
+{
+    char rn[48];
+    snprintf(rn, sizeof rn, "%.40s.raw", name);
+    const uint8_t *raw = arc_rom_blob(rn, roms, n, rom_len);
+    const uint8_t *p = arc_gfx_blob(name, raw, rom_len, l, arc_rom_key(roms, n, seed ^ 0x47465831u));
+    if (raw) arc_blob_free(raw);
+    return p;
+}
+
 const uint8_t *arc_rom_blob_fill(const char *name, const arc_rom *roms, int n, uint32_t size, uint8_t fill)
 {
     arc_blob b;

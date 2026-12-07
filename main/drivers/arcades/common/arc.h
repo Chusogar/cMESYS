@@ -142,6 +142,12 @@ const uint8_t *arc_blob_end(arc_blob *b);
 // arc_blob_end, and when it fails with no ROM missing, romfs_error() says the
 // blob had no room (the CYD's flash cache full) or the flash failed
 const uint8_t *arc_blob_done(arc_blob *b, const char *name);
+// A decoded set as a blob (from `raw`, rom_len bytes): `key` its ROMs'
+const uint8_t *arc_gfx_blob(const char *name, const uint8_t *raw, size_t rom_len, const arc_layout *l, uint32_t key);
+// the same from a ROM list (rom_len bytes at their offsets, a blob dropped after)
+const uint8_t *arc_gfx_roms(const char *name, const arc_rom *roms, int n, uint32_t rom_len, const arc_layout *l, uint32_t seed);
+#define ARC_GFX_ROMS(name, list, rom_len, l, seed) \
+    arc_gfx_roms(name, list, (int)(sizeof list / sizeof list[0]), rom_len, l, seed)
 // done with a blob that was only a step (raw ROMs decoded into another)
 void arc_blob_free(const uint8_t *p);
 // a key for a ROM list (its CRCs, sizes and offsets): the blob is rebuilt when they change
