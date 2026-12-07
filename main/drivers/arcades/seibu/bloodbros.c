@@ -222,24 +222,20 @@ static void update_video(void)
 static const uint16_t *frame_row(int y) { return arc_fb_row(&C.fb, y); }
 
 // the files of the even and odd bytes (each entry's offset: its first byte)
-// into a blob of `size` (0xff where none)
+// into a blob of `size`, a pair at a time (the image's whole: no gaps)
 static const uint8_t *blob_interleaved(const char *name, const arc_rom *roms, int n, uint32_t size, uint32_t key)
 {
     arc_blob b;
-    if (arc_blob_begin(&b, name, size, key)) {
-        uint8_t *img = (uint8_t *)malloc(size), *part = (uint8_t *)malloc(roms[0].size);
-        if (!img || !part) return NULL;
-        memset(img, 0xff, size);
-        for (int i = 0; i < n; i++) {
-            arc_rom one = roms[i];
-            one.offset = 0;
-            if (!arc_load(&one, 1, part, one.size)) return NULL;
-            for (uint32_t k = 0; k < one.size; k++) img[roms[i].offset + 2 * k] = part[k];
+    if (arc_blob_begin(&b, name, size, key))
+        for (uint32_t at = 0; at < size && !b.err;) {
+            const arc_rom *even = NULL, *odd = NULL;
+            for (int i = 0; i < n; i++) {
+                if (roms[i].offset == at) even = &roms[i];
+                if (roms[i].offset == at + 1) odd = &roms[i];
+            }
+            if (!even || !odd || !arc_blob_load_pair(&b, even, odd, at)) b.err = true;
+            else at += even->size * 2;
         }
-        arc_blob_write(&b, 0, img, size);
-        free(part);
-        free(img);
-    }
     return arc_blob_end(&b);
 }
 #define BLOB_IL(name, list, size, seed) blob_interleaved(name, list, (int)(sizeof list / sizeof list[0]), size, ARC_ROM_KEY(list, seed))
@@ -247,13 +243,13 @@ static const uint8_t *blob_interleaved(const char *name, const arc_rom *roms, in
 
 bool arc_init(void)
 {
-    if (!(B_ = (struct state *)calloc(1, sizeof(struct state))) || !arc_fb_init(&C.fb, W, H)) return false;
+    if (!(B_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
     arc_frame_row_hook = frame_row;
     C.snd.audio = C.audio;
     C.snd.max_audio = 1024;
     if (!(C.rom = BLOB_IL("program", kProgram, 0x80000, 0)) || !(C.chars = ARC_ROM_BLOB("chars", kChars, 0x20000)) ||
         !(C.tiles = ARC_ROM_BLOB("tiles", kTiles, 0x100000)) || !(C.sprites = ARC_ROM_BLOB("sprites", kSprites, 0x100000)) ||
-        !(C.oki = ARC_ROM_BLOB("oki", kOki, 0x40000)))
+        !(C.oki = ARC_ROM_BLOB("oki", kOki, 0x20000)))
         return false;
     arc_blob b;
     if (arc_blob_begin(&b, "sound", 0x14000, ARC_ROM_KEY(kSound, 2))) {
@@ -268,12 +264,13 @@ bool arc_init(void)
     }
     if (!(C.sound = arc_blob_end(&b))) return false;
     seibu_init(&C.snd, SOUND_CLOCK, C.sound, C.sound + 0x2000, C.sound + 0x4000);
-    okid_init(&C.snd.oki, OKI_CLOCK, true, C.oki, 0x40000);
+    okid_init(&C.snd.oki, OKI_CLOCK, true, C.oki, 0x20000);   // (0x40000 in MAME: the rest reads 0)
     m68kd_init(&cpu, MAIN_CLOCK, M68K_T_68000);
     cpu.read_word = cpu_rd;
     cpu.write_word = cpu_wr;
     C.dsw = 0xffff;
     C.palette[0x800] = 0;
+    if (!arc_fb_init(&C.fb, W, H)) return false;   // (the picture last)
     arc_reset();
     return true;
 }
