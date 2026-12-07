@@ -6,7 +6,7 @@ name: builds
 
 on:
   push:
-    branches: [ci-builds, ci-builds-29, ci-cyd-29]
+    branches: [ci-builds, ci-builds-29, ci-cyd-29, ci-vga32-29]
   workflow_dispatch:
 
 jobs:
@@ -24,9 +24,11 @@ jobs:
           echo "cyd=$(printf '%s\n' $games $consoles | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
           big=$(sed -n 's/^ARC_BIG := //p' main/drivers/arcades/arcades.mk)
           arcades=$(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk | tr ' ' '\n' | grep -vxF $(printf -- '-e %s ' $big) | tr '\n' ' ')
-          echo "vga32=$(printf '%s\n' $games $arcades $consoles | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          # (this branch: the arcades adapted to the CYD)
+          echo "vga32=$(printf '%s\n' bombjack calorie mrdo centiped milliped arkanoid minivadr commando gng blktiger bionicc atetris bagman ambush blueprnt btime shaolins mikie galaxian galaga bublbobl renegade bankp citycon brkthru appoooh tehkanwc tigerh wboy pitfall2 teddybb mrviking seganinj upndown flicky gardia slapfght shadoww chinagat ddragon ddragon2 armedf terraf cclimbr2 legion kungfum spelunkr spelunk2 ldrun ldrun2 opwolf lnc mmonkey darwin saturnzi grasspin robowres combh mooncrst scramble frogger cabal bloodbro skysmash arabian digdug xevious sxevious bosco defender mayday colony7 joust robotron stargate elevator junglek tapper tron shollow domino wacko dotron timber depthch safari frogs sspaceat sspacaho headon headon2 headon2s invho2 nsub samurai invinco invds tranqgun spacetrk carnival brdrline digger pulsar heiankyo alphaho asteroid baraduke metrocrs punchout shuuz ikari athena tnk3 aso actfancr sentetst cshift hattrick gghost otwalls snakepit triviag1 snakjack stocker triviabb triviag2 triviayp triviasp gimeabrk minigolf teamht grudge triviaes toggle nstocker sfootbal spiker stompin nametune rescraid | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 
   cyd:
+    if: false
     needs: list
     runs-on: ubuntu-latest
     container: espressif/idf:v5.3.2
@@ -58,7 +60,6 @@ jobs:
           path: dist/*.bin
 
   vga32:
-    if: false
     needs: list
     runs-on: ubuntu-latest
     container: espressif/idf:v5.3.2
@@ -73,6 +74,9 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           ROMS=external ./build_vga32.sh ${{ matrix.game }}
+      - name: dump ${{ matrix.game }} to the log
+        shell: bash
+        run: tar -cJf - dist | base64 -w 0 | fold -w 4000 | sed 's/^/Z B64:/'
       - uses: actions/upload-artifact@v4
         with:
           name: vga32-${{ matrix.game }}
@@ -107,7 +111,7 @@ jobs:
   # One zip per platform: every game's binaries together.
   cyd-zip:
     needs: cyd
-    if: always()
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/upload-artifact/merge@v4
