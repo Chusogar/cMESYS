@@ -306,16 +306,17 @@ static struct state {
     m6809d main;
     zd_z80 snd;
     cem3394d cem[6];
-    uint8_t *rom, *sprite_rom;
+    // the ROMs and the noise table are blobs (the CYD: in the flash); the
+    // picture an arc_fb (in bands when the heap is in pieces)
+    const uint8_t *rom, *sprite_rom, *rand17;
     uint32_t sprite_mask;
-    uint8_t sound_rom[0x2000], sound_ram[0x10000];
-    uint8_t spriteram[0x800], videoram[0x7800], expanded[256 * 240], pal_ram[0x1000], novram[0x200];
+    uint8_t sound_rom[0x2000], sound_ram[0x4000];       // (the sound RAM: 2000-5fff)
+    uint8_t spriteram[0x800], videoram[0x7800], pal_ram[0x1000], novram[0x200];
     uint16_t pal[1024];
     const uint8_t *bankab[16], *bankcd[16], *bankef[2];
     int bank_ab, bank_cd, bank_ef, num_banks;
     uint8_t palbank, dsw_h, dsw_g, in0, in1, adc_value;
     bool vblank;
-    uint8_t rand17[POLY17 + 1];
     uint64_t main_total;
     uint8_t u_status, u_control, u_input, u_output, u_tx_byte;
     bool u_data_ready, u_tx_pending;
@@ -331,7 +332,7 @@ static struct state {
     double audio_error;
     int16_t audio[2048];
     int naudio;
-    uint16_t fb[W * H];
+    arc_fb fb;
 } *B_;
 #define B (*B_)
 
@@ -610,7 +611,7 @@ static uint8_t snd_rd(void *u, uint16_t a)
 {
     (void)u;
     if (a < 0x2000) return B.sound_rom[a];
-    if (a < 0x6000) return B.sound_ram[a];
+    if (a < 0x6000) return B.sound_ram[a - 0x2000];
     if (a >= 0xe000) {
         if (!(a & 1)) return B.s_status;
         const uint8_t r = B.s_input;
@@ -624,7 +625,7 @@ static uint8_t snd_rd(void *u, uint16_t a)
 static void snd_wr(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
-    if (a >= 0x2000 && a < 0x6000) B.sound_ram[a] = v;
+    if (a >= 0x2000 && a < 0x6000) B.sound_ram[a - 0x2000] = v;
     else if (a >= 0x6000 && a < 0x8000) {
         if (!(a & 1)) B.s_control = v;
         else {
@@ -709,12 +710,7 @@ static void main_wr(void *u, uint16_t a, uint8_t v)
     if (a < 0x0800) B.spriteram[a] = v;
     else if (a < 0x8000) {
         const uint16_t o = a - 0x0800;
-        B.videoram[o] = v;
-        const size_t px = (size_t)o * 2;
-        if (px + 1 < sizeof B.expanded) {
-            B.expanded[px] = v >> 4;
-            B.expanded[px + 1] = v & 0x0f;
-        }
+        B.videoram[o] = v;                  // (two pixels a byte: expanded())
     } else if (a < 0x9000) {
         const uint16_t o = a - 0x8000;
         B.pal_ram[o] = v;
@@ -751,6 +747,9 @@ static void main_wr(void *u, uint16_t a, uint8_t v)
 // ---------------------------------------------------------------------------
 // Video
 
+// MAME's expanded bitmap, a pixel a byte, from the videoram
+static inline uint8_t expanded(uint32_t i) { return (i & 1) ? B.videoram[i >> 1] & 0x0f : B.videoram[i >> 1] >> 4; }
+
 static void draw_sprite(const uint8_t *s)
 {
     const int flags = s[0], image = s[1] | ((flags & 7) << 8), xpos = s[3];
@@ -760,24 +759,24 @@ static void draw_sprite(const uint8_t *s)
     const uint16_t *pens = &B.pal[B.palbank * 256];
     for (int y = 0; y < 16; y++, ypos = (ypos + 1) & 255) {
         if (ypos >= 16 && ypos < H) {
-            const uint8_t *old = &B.expanded[ypos * 256 + xpos];
+            uint32_t old = (uint32_t)(ypos * 256 + xpos);
             int cx = xpos;
-            uint16_t *d = &B.fb[ypos * W];
+            uint16_t *d = arc_fb_row(&B.fb, ypos);
             if (!(flags & 0x40)) {
                 for (int x = 0; x < 4; x++, old += 2) {
                     const int px = *src++, l = px & 0xf0, r = (px << 4) & 0xf0;
-                    if (l && cx >= 0 && cx < 256) d[cx] = pens[l | old[0]];
+                    if (l && cx >= 0 && cx < 256) d[cx] = pens[l | expanded(old)];
                     cx++;
-                    if (r && cx >= 0 && cx < 256) d[cx] = pens[r | old[1]];
+                    if (r && cx >= 0 && cx < 256) d[cx] = pens[r | expanded(old + 1)];
                     cx++;
                 }
             } else {
                 src += 4;
                 for (int x = 0; x < 4; x++, old += 2) {
                     const int px = *--src, l = (px << 4) & 0xf0, r = px & 0xf0;
-                    if (l && cx >= 0 && cx < 256) d[cx] = pens[l | old[0]];
+                    if (l && cx >= 0 && cx < 256) d[cx] = pens[l | expanded(old)];
                     cx++;
-                    if (r && cx >= 0 && cx < 256) d[cx] = pens[r | old[1]];
+                    if (r && cx >= 0 && cx < 256) d[cx] = pens[r | expanded(old + 1)];
                     cx++;
                 }
                 src += 4;
@@ -790,7 +789,14 @@ static void draw_sprite(const uint8_t *s)
 static void render_frame(void)
 {
     const uint16_t *pens = &B.pal[B.palbank * 256];
-    for (int i = 0; i < W * H; i++) B.fb[i] = pens[B.expanded[i]];
+    for (int y = 0; y < H; y++) {
+        uint16_t *d = arc_fb_row(&B.fb, y);
+        const uint8_t *v = &B.videoram[y * W / 2];
+        for (int x = 0; x < W; x += 2, v++) {
+            d[x] = pens[*v >> 4];
+            d[x + 1] = pens[*v & 0x0f];
+        }
+    }
     for (int i = 0; i < 40; i++) draw_sprite(&B.spriteram[(0xe0 + i * 4) & 0xff]);
 }
 
@@ -812,41 +818,70 @@ static void gen_audio(int c)
 
 // ---------------------------------------------------------------------------
 
-bool arc_init(void)
+static const uint16_t *frame_row(int y) { return arc_fb_row(&B.fb, y); }
+
+// the main ROM (ROM_LEN): what no ROM covers 0, past MAIN_END 0xff (as dsp-cpp)
+static bool main_rom(void)
 {
-    if (!(B_ = (struct state *)calloc(1, sizeof(struct state))) || !(B.rom = (uint8_t *)malloc(ROM_LEN)) ||
-        !(B.sprite_rom = (uint8_t *)calloc(1, SPRITES_END)))
-        return false;
+    arc_blob b;
 #if GAME == NAMETUNE
     // ROM_LOAD + ROM_CONTINUE: each 32 KB file in two 16 KB halves, at dest and dest + 0x20000
+    // (the halves a pass each: the flash is written forward)
     static const arc_rom kChunks[] = {
         {"namethattune_ur_ab_01_3-31-86.u8a", 0x8000, 0x00000, 0xf99054f1}, {"namethattune_ur_ab_23_3-31-86.u7a", 0x8000, 0x04000, 0xf2b8f7fa},
         {"namethattune_ur_ab_45_3-31-86.u6a", 0x8000, 0x08000, 0x89e1c769}, {"namethattune_ur_ab_67_3-31-86.u5a", 0x8000, 0x0c000, 0x7e5572a1},
         {"namethattune_ur_cd_01_3-31-86.u4a", 0x8000, 0x10000, 0xdb9d6154}, {"namethattune_ur_cd_23_3-31-86.u3a", 0x8000, 0x14000, 0x9d2e458f},
         {"namethattune_ur_cd_45_3-31-86.u2a", 0x8000, 0x18000, 0x9a4b87aa}, {"namethattune_ur_cd_6_ef_3-31-86.u1a", 0x8000, 0x1c000, 0x0459e6f8}};
-    memset(B.rom, 0xff, ROM_LEN);
-    uint8_t t[0x8000];
-    for (int i = 0; i < 8; i++) {
-        arc_rom r = kChunks[i];
-        r.offset = 0;
-        if (!arc_load(&r, 1, t, sizeof t)) return false;
-        memcpy(B.rom + kChunks[i].offset, t, 0x4000);
-        memcpy(B.rom + kChunks[i].offset + 0x20000, t + 0x4000, 0x4000);
+    if (arc_blob_begin(&b, "main", ROM_LEN, ARC_ROM_KEY(kChunks, ROM_LEN))) {
+        uint8_t *t = (uint8_t *)malloc(0x8000);
+        if (!t) b.err = true;
+        for (int half = 0; half < 2 && !b.err; half++)
+            for (int i = 0; i < 8 && !b.err; i++) {
+                arc_rom r = kChunks[i];
+                r.offset = 0;
+                if (!arc_load(&r, 1, t, 0x8000)) b.err = true;
+                else arc_blob_write(&b, kChunks[i].offset + 0x20000u * (uint32_t)half, t + 0x4000 * half, 0x4000);
+            }
+        free(t);
     }
 #else
-    memset(B.rom, 0, MAIN_END);                     // (dsp-cpp: what no ROM covers is 0, past them 0xff)
-    if (ROM_LEN > MAIN_END) memset(B.rom + MAIN_END, 0xff, ROM_LEN - MAIN_END);
-    if (!ARC_LOAD(kMain, B.rom, ROM_LEN)) return false;
+    if (arc_blob_begin(&b, "main", ROM_LEN, ARC_ROM_KEY(kMain, ROM_LEN))) {
+        if (!ARC_BLOB_LOAD(&b, kMain)) b.err = true;
+        static const uint8_t ff[256] = { [0 ... 255] = 0xff };
+        for (uint32_t o = MAIN_END; o < ROM_LEN && !b.err; o += sizeof ff) arc_blob_write(&b, o, ff, sizeof ff);
+    }
 #endif
-    if (!ARC_LOAD(kSprites, B.sprite_rom, SPRITES_END)) return false;
+    return (B.rom = arc_blob_done(&b, "main")) != NULL;
+}
+
+// the 17-bit noise: 128 KB, a blob too
+static bool noise(void)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, "rand17", POLY17 + 1, 0x17171717u)) {
+        uint8_t t[256];
+        uint32_t x = 0;
+        for (uint32_t i = 0; i <= POLY17; i++) {
+            t[i & 255] = (uint8_t)(x >> 3);
+            x = ((x << 7) + (x >> 10) + 0x18000) & POLY17;
+            if ((i & 255) == 255) arc_blob_write(&b, i - 255, t, 256);
+        }
+    }
+    return (B.rand17 = arc_blob_done(&b, "rand17")) != NULL;
+}
+
+bool arc_init(void)
+{
+    if (!(B_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
+    if (!main_rom()) return false;
+    if (!(B.sprite_rom = ARC_ROM_BLOB("sprites", kSprites, SPRITES_END))) return false;
     B.sprite_mask = SPRITES_END - 1;
     memset(B.sound_rom, 0xff, sizeof B.sound_rom);
     if (!ARC_LOAD(kSound, B.sound_rom, sizeof B.sound_rom)) return false;
-    uint32_t x = 0;                                 // the 17-bit noise
-    for (uint32_t i = 0; i <= POLY17; i++) {
-        B.rand17[i] = (uint8_t)(x >> 3);
-        x = ((x << 7) + (x >> 10) + 0x18000) & POLY17;
-    }
+    if (!noise()) return false;
+    // the picture last (the ROMs' buffers gone by then: the CYD's heap)
+    if (!arc_fb_init(&B.fb, W, H)) return false;
+    arc_frame_row_hook = frame_row;
     game_init();
     B.dsw_h = B.dsw_g = 0xff;
     B.in0 = 0xff;
@@ -870,12 +905,11 @@ void arc_reset(void)
     for (int i = 0; i < 6; i++) cem3394d_reset(&B.cem[i]);
     memset(B.spriteram, 0, sizeof B.spriteram);
     memset(B.videoram, 0, sizeof B.videoram);
-    memset(B.expanded, 0, sizeof B.expanded);
     memset(B.pal_ram, 0, sizeof B.pal_ram);
     memset(B.pal, 0, sizeof B.pal);
     memset(B.novram, 0, sizeof B.novram);
     memset(B.sound_ram, 0, sizeof B.sound_ram);
-    memset(B.fb, 0, sizeof B.fb);
+    for (int y = 0; y < H; y++) memset(arc_fb_row(&B.fb, y), 0, W * 2);
     B.audio_error = 0;
     B.palbank = 0;
     B.bank_ab = B.bank_cd = B.bank_ef = 0;
@@ -941,7 +975,7 @@ int arc_run_frame(const int16_t **audio)
     return B.naudio;
 }
 
-const uint16_t *arc_frame(void) { return B.fb; }
+const uint16_t *arc_frame(void) { return arc_fb_whole(&B.fb); }
 
 void arc_input(const arc_in *in)
 {

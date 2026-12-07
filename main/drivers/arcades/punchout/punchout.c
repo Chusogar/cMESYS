@@ -15,6 +15,16 @@
 #define W 256
 #define MH 224
 #define H (MH * 2)
+// ARC_SMALL (the CYD: a 240-line panel): the two screens kept every other
+// line (the picture 256 x 224)
+#if ARC_SMALL
+#define YS 2
+#else
+#define YS 1
+#endif
+#define FMH (MH / YS)
+#define FH (H / YS)
+#define KEEP(y) (!(((y) - 16) % YS))
 #define MAIN_CLOCK 4000000
 #define SOUND_CLOCK 1789773
 #define LINES 256
@@ -22,7 +32,7 @@
 #define RATE 44100
 
 static const char *const kSets[] = { "punchout", NULL };
-const arc_info arc_game = { "punchout", "Punch-Out!!", "Nintendo", 1984, W, H, FPS, RATE, kSets,
+const arc_info arc_game = { "punchout", "Punch-Out!!", "Nintendo", 1984, W, FH, FPS, RATE, kSets,
                             { "GOLPE IZQ", "GOLPE DER", "K.O.", NULL }, ARC_JOY_4WAY };
 
 static const arc_rom kMain[] = {
@@ -50,40 +60,47 @@ static struct state {
     m65xx snd;
     nes_apu apu;
     vlm5030d vlm;
-    uint8_t rom[0xc000], sound_rom[0x2000], vlm_rom[0x4000], nvram[0x400], work[0x800], top[0x800], spr1[0x800], spr2[0x800], bot[0x1000], sram[0x800];
-    uint8_t *gfx_top, *gfx_bot, *gfx_spr1, *gfx_spr2;
+    const uint8_t *rom, *vlm_rom;       // blobs (the CYD: in the flash)
+    uint8_t sound_rom[0x2000], nvram[0x400], work[0x800], top[0x800], spr1[0x800], spr2[0x800], bot[0x1000], sram[0x800];
+    const uint8_t *gfx_top, *gfx_bot, *gfx_spr1, *gfx_spr2;   // decoded, blobs
     uint16_t top_pal[2][0x100], bot_pal[2][0x100];
-    uint16_t pens[256 * 256];
+    // the two screens' pens (rows 16-239 of each; ARC_SMALL every other
+    // one), coloured as shown with each screen's palette of then (frame_row)
+    uint8_t *pens8;
+    const uint16_t *shown_pal[2];
     uint8_t in0, in1, dsw1, dsw2, latch, sound_latch[2];
     bool nmi_mask, sound_reset;
     int vlm_acc, apu_cycles;
     int64_t audio_acc;
     int16_t audio[1024];
     int naudio;
-    uint16_t fb[W * H];
 } *P_;
 #define P (*P_)
 
-// planar 8x8 characters: the highest part of the region is the most significant plane
-static uint8_t *decode_planar(const uint8_t *region, size_t size, int planes)
+// planar 8x8 characters: the highest part of the region is the most significant plane (a blob)
+static const uint8_t *decode_planar(const char *name, const uint8_t *region, size_t size, int planes, uint32_t key)
 {
+    if (!region) return NULL;
     const size_t psize = size / (size_t)planes, count = psize / 8;
-    uint8_t *out = (uint8_t *)malloc(count * 64);
-    if (!out) return NULL;
-    for (size_t c = 0; c < count; c++)
-        for (int y = 0; y < 8; y++)
-            for (int x = 0; x < 8; x++) {
-                int v = 0;
-                for (int p = 0; p < planes; p++) v |= ((region[(size_t)p * psize + c * 8 + (size_t)y] >> (7 - x)) & 1) << p;
-                out[c * 64 + (size_t)(y * 8 + x)] = (uint8_t)v;
-            }
-    return out;
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(count * 64), key))
+        for (size_t c = 0; c < count; c++) {
+            uint8_t out[64];
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++) {
+                    int v = 0;
+                    for (int p = 0; p < planes; p++) v |= ((region[(size_t)p * psize + c * 8 + (size_t)y] >> (7 - x)) & 1) << p;
+                    out[y * 8 + x] = (uint8_t)v;
+                }
+            arc_blob_write(&b, (uint32_t)(c * 64), out, 64);
+        }
+    return arc_blob_done(&b, name);
 }
 
 static bool load_swizzled(const arc_rom *list, int n, uint8_t *region, size_t size)
 {
     static const uint32_t dest[4] = {0x0000, 0x1000, 0x0800, 0x1800};
-    uint8_t d[0x2000];
+    static uint8_t d[0x2000];           // (not on the stack: the CYD's is 6 KB)
     for (int i = 0; i < n; i++) {
         arc_rom r = list[i];
         const uint32_t at = r.offset;
@@ -218,9 +235,14 @@ static void port_wr(void *u, uint16_t port, uint8_t v)
 // ---------------------------------------------------------------------------
 // Video
 
+// the screen being drawn's pen at (x, y), y 16-239
+static uint8_t *scr;
+#define PEN(y, x) scr[((y) - 16) / YS * W + (x)]
+
 // MAME's draw_roz: source = start + dest * inc (16.16, unsigned wrap), no wraparound
 #define ROZ(startx, starty, incxx, incyy, PIXEL)                                         \
     for (int y = 16; y < 240; y++) {                                                   \
+        if (!KEEP(y)) continue;                                                        \
         uint32_t cx = (startx);                                                        \
         const uint32_t py = ((starty) + (uint32_t)y * (uint32_t)(incyy)) >> 16;        \
         if (py >= 256) continue;                                                       \
@@ -228,7 +250,7 @@ static void port_wr(void *u, uint16_t port, uint8_t v)
             const uint32_t px = cx >> 16;                                              \
             if (px >= 128) continue;                                                   \
             const int pen = PIXEL;                                                     \
-            if (pen >= 0) P.pens[y * 256 + x] = (uint16_t)pen;                         \
+            if (pen >= 0) PEN(y, x) = (uint8_t)pen;                                    \
         }                                                                              \
     }
 
@@ -293,36 +315,45 @@ static void big_sprite2(void)
 
 static void render(void)
 {
-    memset(P.pens, 0, sizeof P.pens);
+    scr = P.pens8;
+    memset(scr, 0, (size_t)FMH * W);
     for (int y = 16; y < 240; y++)
-        for (int x = 0; x < 256; x++) {
+        for (int x = 0; x < 256 && KEEP(y); x++) {
             const int t = (y >> 3) * 32 + (x >> 3);
             const uint8_t attr = P.top[t * 2 + 1];
             const int code = P.top[t * 2] + ((attr & 3) << 8), color = (attr & 0x7c) >> 2;
             const int tx = (attr & 0x80) ? 7 - (x & 7) : (x & 7);
-            P.pens[y * 256 + x] = (uint16_t)(color * 4 + P.gfx_top[code * 64 + (y & 7) * 8 + tx]);
+            PEN(y, x) = (uint8_t)(color * 4 + P.gfx_top[code * 64 + (y & 7) * 8 + tx]);
         }
     if (P.top[0x7f7] & 1) big_sprite();
-    const uint16_t *pal = P.top_pal[(P.top[0x7fd] >> 1) & 1];
-    for (int y = 16; y < 240; y++)
-        for (int x = 0; x < 256; x++) P.fb[(y - 16) * W + x] = pal[P.pens[y * 256 + x] & 0xff];
+    P.shown_pal[0] = P.top_pal[(P.top[0x7fd] >> 1) & 1];
 
-    memset(P.pens, 0, sizeof P.pens);
+    scr = P.pens8 + FMH * W;
+    memset(scr, 0, (size_t)FMH * W);
     for (int y = 16; y < 240; y++) {
+        if (!KEEP(y)) continue;
         const int row = y >> 3, scroll = 58 + P.bot[2 * row] + 256 * (P.bot[2 * row + 1] & 1);
         for (int x = 0; x < 256; x++) {
             const int tx0 = (x + scroll) & 511, t = row * 64 + (tx0 >> 3);
             const uint8_t attr = P.bot[t * 2 + 1];
             const int code = P.bot[t * 2] + ((attr & 3) << 8), color = (attr & 0x7c) >> 2;
             const int tx = (attr & 0x80) ? 7 - (tx0 & 7) : (tx0 & 7);
-            P.pens[y * 256 + x] = (uint16_t)(color * 4 + P.gfx_bot[code * 64 + (y & 7) * 8 + tx]);
+            PEN(y, x) = (uint8_t)(color * 4 + P.gfx_bot[code * 64 + (y & 7) * 8 + tx]);
         }
     }
     if (P.top[0x7f7] & 2) big_sprite();
     big_sprite2();
-    pal = P.bot_pal[P.top[0x7fd] & 1];
-    for (int y = 16; y < 240; y++)
-        for (int x = 0; x < 256; x++) P.fb[(MH + y - 16) * W + x] = pal[P.pens[y * 256 + x] & 0xff];
+    P.shown_pal[1] = P.bot_pal[P.top[0x7fd] & 1];
+}
+
+static const uint16_t *frame_row(int y)
+{
+    static uint16_t row[W];
+    const uint16_t *pal = P.shown_pal[y >= FMH];
+    if (!pal) pal = P.top_pal[0];
+    const uint8_t *src = P.pens8 + (size_t)y * W;
+    for (int x = 0; x < W; x++) row[x] = pal[src[x]];
+    return row;
 }
 
 // ---------------------------------------------------------------------------
@@ -332,17 +363,22 @@ static int pal4(uint8_t v) { return 255 - (v & 0x0f) * 0x11; }
 bool arc_init(void)
 {
     if (!(P_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    uint8_t *g = (uint8_t *)malloc(0x30000);
+    uint8_t *g = (uint8_t *)malloc(0x10000);
     if (!g) return false;
-    bool ok = ARC_LOAD(kMain, P.rom, sizeof P.rom) && ARC_LOAD(kSound, P.sound_rom, sizeof P.sound_rom) && ARC_LOAD(kVlm, P.vlm_rom, sizeof P.vlm_rom);
+    bool ok = (P.rom = ARC_ROM_BLOB("main", kMain, 0xc000)) && ARC_LOAD(kSound, P.sound_rom, sizeof P.sound_rom) &&
+              (P.vlm_rom = ARC_ROM_BLOB("vlm", kVlm, 0x4000));
     memset(g, 0xff, 0x4000);
-    if (ok && (ok = load_swizzled(kGfx1, 2, g, 0x4000))) P.gfx_top = decode_planar(g, 0x4000, 2);
+    if (ok && (ok = load_swizzled(kGfx1, 2, g, 0x4000))) P.gfx_top = decode_planar("top", g, 0x4000, 2, ARC_ROM_KEY(kGfx1, 1));
     memset(g, 0xff, 0x4000);
-    if (ok && (ok = load_swizzled(kGfx2, 2, g, 0x4000))) P.gfx_bot = decode_planar(g, 0x4000, 2);
+    if (ok && (ok = load_swizzled(kGfx2, 2, g, 0x4000))) P.gfx_bot = decode_planar("bot", g, 0x4000, 2, ARC_ROM_KEY(kGfx2, 2));
     memset(g, 0xff, 0x10000);
-    if (ok && (ok = load_swizzled(kGfx4, 4, g, 0x10000))) P.gfx_spr2 = decode_planar(g, 0x10000, 2);
-    memset(g, 0xff, 0x30000);
-    if (ok && (ok = ARC_LOAD(kGfx3, g, 0x30000))) P.gfx_spr1 = decode_planar(g, 0x30000, 3);
+    if (ok && (ok = load_swizzled(kGfx4, 4, g, 0x10000))) P.gfx_spr2 = decode_planar("spr2", g, 0x10000, 2, ARC_ROM_KEY(kGfx4, 3));
+    if (ok) {                           // (its 192 KB from a blob: 0xff where no ROM)
+        const uint8_t *raw = ARC_ROM_BLOB_FILL("spr1.raw", kGfx3, 0x30000, 0xff);
+        P.gfx_spr1 = decode_planar("spr1", raw, 0x30000, 3, ARC_ROM_KEY(kGfx3, 4));
+        if (raw) arc_blob_free(raw);
+        ok = raw != NULL;
+    }
     memset(g, 0, 0xc00);
     ok = ok && ARC_LOAD(kProms, g, 0xc00);
     for (int b = 0; b < 2 && ok; b++)
@@ -354,7 +390,8 @@ bool arc_init(void)
             P.bot_pal[b][i] = (uint16_t)(((r >> 3) << 11) | ((gr >> 2) << 5) | (bl >> 3));
         }
     free(g);
-    if (!ok || !P.gfx_top || !P.gfx_bot || !P.gfx_spr1 || !P.gfx_spr2) return false;
+    if (!ok || !P.gfx_top || !P.gfx_bot || !P.gfx_spr1 || !P.gfx_spr2 || !(P.pens8 = (uint8_t *)calloc(W, FH))) return false;
+    arc_frame_row_hook = frame_row;
     vlm5030d_init(&P.vlm, 3579545, P.vlm_rom, 0x4000, 4.0f);
     P.dsw1 = 0x00;
     P.dsw2 = 0x10;
@@ -418,7 +455,7 @@ int arc_run_frame(const int16_t **audio)
     return P.naudio;
 }
 
-const uint16_t *arc_frame(void) { return P.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 void arc_input(const arc_in *in)
 {

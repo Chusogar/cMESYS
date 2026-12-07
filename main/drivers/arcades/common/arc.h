@@ -13,6 +13,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// ARC_SMALL: a board with no PSRAM (the CYD: some 250 KB of heap, a 320 x
+// 240 panel). The cores whose picture is larger than the panel draw it there
+// at half size (every other row and column), which is what the panel shows.
+#if !defined(ARC_SMALL) && defined(ESP_PLATFORM)
+#include "sdkconfig.h"
+#if !CONFIG_SPIRAM
+#define ARC_SMALL 1
+#endif
+#endif
+#ifndef ARC_SMALL
+#define ARC_SMALL 0
+#endif
+
 #ifndef ARC_VARIANT
 #define ARC_VARIANT 0
 #endif
@@ -120,10 +133,24 @@ void arc_blob_write(arc_blob *b, uint32_t off, const void *src, uint32_t n);
 // the ROMs of a list at their offsets (a file at a time through RAM)
 bool arc_blob_load(arc_blob *b, const arc_rom *roms, int n);
 #define ARC_BLOB_LOAD(b, list) arc_blob_load(b, list, (int)(sizeof list / sizeof list[0]))
+// two ROMs of one size as a 68000's bytes: `even`'s byte k at `at` + 2k,
+// `odd`'s at `at` + 2k + 1 (the first kept in RAM, its size; the other streamed)
+bool arc_blob_load_pair(arc_blob *b, const arc_rom *even, const arc_rom *odd, uint32_t at);
+// the same, what no ROM covers `fill` (0xff: an EPROM's blank)
+bool arc_blob_load_fill(arc_blob *b, const arc_rom *roms, int n, uint8_t fill);
 // decoded elements, from element `first` on
 void arc_blob_gfx(arc_blob *b, const arc_layout *l, const uint8_t *rom, size_t rom_len, int first);
 // NULL: no memory, or the flash failed
 const uint8_t *arc_blob_end(arc_blob *b);
+// arc_blob_end, and when it fails with no ROM missing, romfs_error() says the
+// blob had no room (the CYD's flash cache full) or the flash failed
+const uint8_t *arc_blob_done(arc_blob *b, const char *name);
+// A decoded set as a blob (from `raw`, rom_len bytes): `key` its ROMs'
+const uint8_t *arc_gfx_blob(const char *name, const uint8_t *raw, size_t rom_len, const arc_layout *l, uint32_t key);
+// the same from a ROM list (rom_len bytes at their offsets, a blob dropped after)
+const uint8_t *arc_gfx_roms(const char *name, const arc_rom *roms, int n, uint32_t rom_len, const arc_layout *l, uint32_t seed);
+#define ARC_GFX_ROMS(name, list, rom_len, l, seed) \
+    arc_gfx_roms(name, list, (int)(sizeof list / sizeof list[0]), rom_len, l, seed)
 // done with a blob that was only a step (raw ROMs decoded into another)
 void arc_blob_free(const uint8_t *p);
 // a key for a ROM list (its CRCs, sizes and offsets): the blob is rebuilt when they change
@@ -132,6 +159,9 @@ uint32_t arc_rom_key(const arc_rom *roms, int n, uint32_t seed);
 // A ROM list as a blob (ROMs of `size` bytes): NULL when missing
 const uint8_t *arc_rom_blob(const char *name, const arc_rom *roms, int n, uint32_t size);
 #define ARC_ROM_BLOB(name, list, size) arc_rom_blob(name, list, (int)(sizeof list / sizeof list[0]), size)
+const uint8_t *arc_rom_blob_fill(const char *name, const arc_rom *roms, int n, uint32_t size, uint8_t fill);
+#define ARC_ROM_BLOB_FILL(name, list, size, fill) \
+    arc_rom_blob_fill(name, list, (int)(sizeof list / sizeof list[0]), size, fill)
 
 // The picture in one block, or two when no piece of RAM is that large (the
 // CYD): rows [0, split) in part[0], the rest in part[1]. A core with one sets
@@ -146,6 +176,29 @@ static inline uint16_t *arc_fb_row(const arc_fb *f, int y)
 }
 static inline const uint16_t *arc_fb_whole(const arc_fb *f) { return f->split >= f->h ? f->part[0] : NULL; }
 extern const uint16_t *(*arc_frame_row_hook)(int y);
+
+// A picture made a band of rows at a time as it is shown (ARC_SMALL: no
+// frame buffer). The core keeps what its renderer reads as of the frame's
+// end (a copy, when the CPUs run on past it), calls arc_lazy_frame() then,
+// and its frame_row hook returns arc_lazy_row(): render(y0, y1, rows) draws
+// the picture's rows y0 to y1 - 1 into `rows` (w wide).
+typedef struct {
+    uint16_t *buf;
+    int w, h, rows, band;
+    void (*render)(int y0, int y1, uint16_t *rows);
+} arc_lazy;
+bool arc_lazy_init(arc_lazy *l, int w, int h, int rows, void (*render)(int y0, int y1, uint16_t *rows));
+static inline void arc_lazy_frame(arc_lazy *l) { l->band = -1; }
+static inline const uint16_t *arc_lazy_row(arc_lazy *l, int y)
+{
+    const int b = y / l->rows;
+    if (b != l->band) {
+        const int y0 = b * l->rows, y1 = y0 + l->rows < l->h ? y0 + l->rows : l->h;
+        l->render(y0, y1, l->buf);
+        l->band = b;
+    }
+    return l->buf + (size_t)(y % l->rows) * l->w;
+}
 // a row of the last frame (the frontends)
 static inline const uint16_t *arc_frame_row(int y)
 {

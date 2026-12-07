@@ -37,11 +37,11 @@ static const int kY16[16] = {0, 8, 16, 24, 32, 40, 48, 56, 128, 136, 144, 152, 1
 static struct state {
     zd_z80 cpu;
     ay8910 ay0, ay1;
-    uint8_t mem[0x10000];
-    uint8_t *chars, *sprites;
+    uint8_t lo[0x8800], vid[0x800];     // 0000-87ff (the ROMs, writable), c000-c7ff
+    const uint8_t *chars, *sprites;     // decoded, blobs (the CYD: in the flash)
     uint16_t palette[256];
-    uint16_t compose[256 * 256];
-    uint16_t *fb;
+    arc_fb compose;                     // 256x256 (in bands when the heap is in pieces): the picture read from it
+    bool shown_flip;
     uint16_t scroll_y[32];
     uint8_t color_bank, in0, in1, dsw;
     bool flip;
@@ -54,7 +54,8 @@ static struct state {
 static uint8_t rd(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0x87ff || (a >= 0xc000 && a <= 0xc7ff)) return A.mem[a];
+    if (a <= 0x87ff) return A.lo[a];
+    if (a >= 0xc000 && a <= 0xc7ff) return A.vid[a - 0xc000];
     if (a == 0xc800) return A.dsw;
     return 0xff;
 }
@@ -63,9 +64,9 @@ static void wr(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
     if (a <= 0x7fff) return;
-    if (a <= 0x87ff) A.mem[a] = v;
+    if (a <= 0x87ff) A.lo[a] = v;
     else if (a >= 0xc080 && a <= 0xc09f) A.scroll_y[a & 0x1f] = (uint16_t)(v + 1);
-    else if (a >= 0xc000 && a <= 0xc7ff) A.mem[a] = v;
+    else if (a >= 0xc000 && a <= 0xc7ff) A.vid[a - 0xc000] = v;
     else if (a >= 0xcc00 && a <= 0xcc07) {
         if ((a & 7) == 4) A.flip = (v & 1) != 0;
         else if ((a & 7) == 5) A.color_bank = v & 3;
@@ -110,7 +111,7 @@ static void draw_sprite(const uint8_t *g, int size, int dx, int dy, int color, b
             const int px = dx + x;
             if (px < 0 || px >= 256) continue;
             const uint8_t pen = g[sy * size + (fx ? size - 1 - x : x)];
-            if (pen) A.compose[py * 256 + px] = A.palette[(color + pen) & 0xff];
+            if (pen) arc_fb_row(&A.compose, py)[px] = A.palette[(color + pen) & 0xff];
         }
     }
 }
@@ -122,15 +123,15 @@ static void update_video(void)
         const int sy = A.scroll_y[col] & 0xff;
         for (int y = 0; y < 256; y++) {
             const int yy = (y + sy) & 0xff, f = (yy >> 3) * 32 + col;
-            const uint8_t attr = A.mem[0xc100 + (((f >> 2) & 0xe0) | (f & 0x1f))];
-            const int code = (((attr & 0x60) << 3) | A.mem[0xc400 + f]) & 0x3ff;
+            const uint8_t attr = A.vid[0x100 + (((f >> 2) & 0xe0) | (f & 0x1f))];
+            const int code = (((attr & 0x60) << 3) | A.vid[0x400 + f]) & 0x3ff;
             const int color = ((A.color_bank << 4) | (attr & 0x0f)) << 2;
             const uint8_t *g = A.chars + code * 64 + (yy & 7) * 8;
-            for (int x = 0; x < 8; x++) A.compose[y * 256 + col * 8 + x] = A.palette[(color + g[x]) & 0xff];
+            for (int x = 0; x < 8; x++) arc_fb_row(&A.compose, y)[col * 8 + x] = A.palette[(color + g[x]) & 0xff];
         }
     }
     for (int f = 0x7f; f >= 0; f--) {
-        const uint8_t *s = &A.mem[0xc200 + f * 4];
+        const uint8_t *s = &A.vid[0x200 + f * 4];
         const int x = s[3];
         int y = s[0];
         if (x == 0 && y == 0xff) continue;
@@ -155,30 +156,48 @@ static void update_video(void)
         const int sy = A.scroll_y[col] & 0xff;
         for (int y = 0; y < 256; y++) {
             const int yy = (y + sy) & 0xff, f = (yy >> 3) * 32 + col;
-            const uint8_t attr = A.mem[0xc100 + (((f >> 2) & 0xe0) | (f & 0x1f))];
+            const uint8_t attr = A.vid[0x100 + (((f >> 2) & 0xe0) | (f & 0x1f))];
             if (!(attr & 0x10)) continue;
-            const int code = (((attr & 0x60) << 3) | A.mem[0xc400 + f]) & 0x3ff;
+            const int code = (((attr & 0x60) << 3) | A.vid[0x400 + f]) & 0x3ff;
             const int color = ((A.color_bank << 4) | (attr & 0x0f)) << 2;
             const uint8_t *g = A.chars + code * 64 + (yy & 7) * 8;
             for (int x = 0; x < 8; x++)
-                if (g[x]) A.compose[y * 256 + col * 8 + x] = A.palette[(color + g[x]) & 0xff];
+                if (g[x]) arc_fb_row(&A.compose, y)[col * 8 + x] = A.palette[(color + g[x]) & 0xff];
         }
     }
-    for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++)
-            A.fb[y * W + x] = A.flip ? A.compose[(255 - (y + 16)) * 256 + 255 - x] : A.compose[(y + 16) * 256 + x];
+    A.shown_flip = A.flip;
+}
+
+// a row of the picture: the composition's from row 16 (turned round when flipped)
+static const uint16_t *frame_row(int y)
+{
+    if (!A.shown_flip) return arc_fb_row(&A.compose, y + 16);
+    static uint16_t row[W];
+    const uint16_t *src = arc_fb_row(&A.compose, 255 - (y + 16));
+    for (int x = 0; x < W; x++) row[x] = src[255 - x];
+    return row;
+}
+
+static const uint8_t *gfx_blob(const char *name, const arc_layout *l, const uint8_t *rom, size_t len, uint32_t key)
+{
+    arc_blob b;
+    if (arc_blob_begin(&b, name, (uint32_t)(l->total * l->width * l->height), key)) arc_blob_gfx(&b, l, rom, len, 0);
+    return arc_blob_done(&b, name);
 }
 
 bool arc_init(void)
 {
     if (!(A_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    A.fb = (uint16_t *)calloc(W * H, 2);
-    uint8_t gfx[0x4000], prom[0x200];
-    if (!A.fb || !ARC_LOAD(kMain, A.mem, 0x8000) || !ARC_LOAD(kGfx, gfx, sizeof gfx) || !ARC_LOAD(kProms, prom, sizeof prom))
+    uint8_t *gfx = (uint8_t *)malloc(0x4000), prom[0x200];   // (off the stack: the CYD's is 6 KB)
+    if (!gfx || !ARC_LOAD(kMain, A.lo, 0x8000) || !ARC_LOAD(kGfx, gfx, 0x4000) || !ARC_LOAD(kProms, prom, sizeof prom))
         return false;
     arc_layout cl = { 8, 8, 0x400, 2, 64, false, false, false, {0x400 * 64, 0}, kX8, kY8 };
     arc_layout sl = { 16, 16, 0x100, 2, 256, false, false, false, {0x100 * 256, 0}, kX16, kY16 };
-    if (!(A.chars = arc_gfx_decode(&cl, gfx, sizeof gfx)) || !(A.sprites = arc_gfx_decode(&sl, gfx, sizeof gfx))) return false;
+    const bool ok = (A.chars = gfx_blob("chars", &cl, gfx, 0x4000, ARC_ROM_KEY(kGfx, 1))) &&
+                    (A.sprites = gfx_blob("sprites", &sl, gfx, 0x4000, ARC_ROM_KEY(kGfx, 2)));
+    free(gfx);
+    if (!ok || !arc_fb_init(&A.compose, 256, 256)) return false;
+    arc_frame_row_hook = frame_row;
     for (int f = 0; f < 0x100; f++) {
         const uint8_t v = prom[f];
         const int r = 0x21 * (v & 1) + 0x47 * ((v >> 1) & 1) + 0x97 * ((v >> 2) & 1);
@@ -232,7 +251,7 @@ int arc_run_frame(const int16_t **audio)
     return A.naudio;
 }
 
-const uint16_t *arc_frame(void) { return A.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 void arc_input(const arc_in *in)
 {

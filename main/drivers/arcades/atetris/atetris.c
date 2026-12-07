@@ -29,10 +29,13 @@ static struct state {
     m65xx cpu;
     slapstic slap;
     pokey pk0, pk1;
-    uint8_t *rom, *chars;               // 64 KB each, the characters a nibble per pixel
+    const uint8_t *rom, *chars;         // 64 KB each, the characters a nibble per pixel: blobs
     uint8_t ram[0x2000], nv_ram[0x200], pal_ram[0x100];
     uint16_t palette[0x100];
-    uint16_t *fb;
+    // the playfield (its 0x1000 bytes) and the palette as at line 240, when
+    // dsp-cpp draws the frame: the picture is made from them a row at a time as shown
+    uint8_t shown_tiles[0x1000];
+    uint16_t shown_pal[0x100];
     uint8_t rom_bank, in0, in1, dsw;
     bool nvram_we;
     int pokey_pending;
@@ -120,13 +123,20 @@ static uint8_t allpot1(void *u) { (void)u; return T.in1; }
 
 static void update_video(void)
 {
-    for (int y = 0; y < H; y++) {
-        const uint8_t *tiles = T.ram + 0x1000 + (y >> 3) * 128;
-        uint16_t *dst = T.fb + y * W;
+    memcpy(T.shown_tiles, T.ram + 0x1000, sizeof T.shown_tiles);
+    memcpy(T.shown_pal, T.palette, sizeof T.shown_pal);
+}
+
+static const uint16_t *frame_row(int y)
+{
+    static uint16_t row[W];
+    {
+        const uint8_t *tiles = T.shown_tiles + (y >> 3) * 128;
+        uint16_t *dst = row;
         for (int x = 0; x < W / 8; x++, dst += 8) {
             const uint8_t attr = tiles[x * 2 + 1];
             const unsigned code = tiles[x * 2] | ((unsigned)(attr & 7) << 8);
-            const uint16_t *pal = T.palette + (attr & 0xf0);
+            const uint16_t *pal = T.shown_pal + (attr & 0xf0);
             const uint8_t *bits = T.chars + code * 32 + (y & 7) * 4;
             for (int i = 0; i < 4; i++) {
                 dst[i * 2] = pal[bits[i] >> 4];
@@ -134,16 +144,14 @@ static void update_video(void)
             }
         }
     }
+    return row;
 }
 
 bool arc_init(void)
 {
     if (!(T_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
-    T.rom = (uint8_t *)malloc(0x10000);
-    T.chars = (uint8_t *)malloc(0x10000);
-    T.fb = (uint16_t *)calloc(W * H, 2);
-    if (!T.rom || !T.chars || !T.fb) return false;
-    if (!ARC_LOAD(kMain, T.rom, 0x10000) || !ARC_LOAD(kChars, T.chars, 0x10000)) return false;
+    if (!(T.rom = ARC_ROM_BLOB("main", kMain, 0x10000)) || !(T.chars = ARC_ROM_BLOB("chars", kChars, 0x10000))) return false;
+    arc_frame_row_hook = frame_row;
     memset(T.nv_ram, 0xff, sizeof T.nv_ram);
     slapstic_init(&T.slap, 101, NULL);
     T.cpu.read = rd;
@@ -193,7 +201,7 @@ int arc_run_frame(const int16_t **audio)
     return T.naudio;
 }
 
-const uint16_t *arc_frame(void) { return T.fb; }
+const uint16_t *arc_frame(void) { return NULL; }       // (frame_row)
 
 void arc_input(const arc_in *in)
 {
