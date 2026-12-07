@@ -1,6 +1,7 @@
 // arc_util.c - the helpers of arc.h: ROMs (romfs), graphics decoding and
 // resistor networks, as dsp-cpp's RomLoader, GfxSet and gfx.cpp.
 #include "arc.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../../../rom/romfs.h"
@@ -152,6 +153,14 @@ uint32_t arc_rom_key(const arc_rom *r, int n, uint32_t seed)
     return h;
 }
 
+static arc_blob *stream_blob;
+static uint32_t stream_at;
+static void stream_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    (void)u;
+    arc_blob_write(stream_blob, stream_at + off, p, n);
+}
+
 bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
 {
     // in order of offset, as the flash is written forward
@@ -171,15 +180,23 @@ bool arc_blob_load(arc_blob *b, const arc_rom *r, int n)
             romfs_missing(arc_game.sets, e->name);
             return false;
         }
-        uint8_t *tmp = (uint8_t *)malloc(e->size);
-        if (!tmp) return false;
-        const arc_rom one = *e;
-        arc_rom at0 = one;
-        at0.offset = 0;
-        const bool ok = arc_load(&at0, 1, tmp, e->size);
-        if (ok) arc_blob_write(b, e->offset, tmp, e->size);
-        free(tmp);
-        if (!ok) return false;
+        // streamed in, a few KB at a time: no buffer of the ROM's size (the
+        // flash cache's writes go forward: so do these, a file in order)
+        if (b->cached) continue;
+        bool got = false;
+        for (const char *s = e->name; s && !got;) {     // the '|' alternatives, then by CRC (romfs)
+            const char *bar = strchr(s, '|');
+            char name[64];
+            const size_t len = bar ? (size_t)(bar - s) : strlen(s);
+            if (len >= sizeof name) break;
+            memcpy(name, s, len);
+            name[len] = 0;
+            stream_at = e->offset;
+            stream_blob = b;
+            got = romfs_stream(arc_game.sets, name, e->crc, e->size, stream_sink, NULL);
+            s = bar ? bar + 1 : NULL;
+        }
+        if (!got) return false;
     }
     return true;
 }
@@ -208,25 +225,62 @@ const uint8_t *arc_rom_blob(const char *name, const arc_rom *roms, int n, uint32
 {
     arc_blob b;
     if (arc_blob_begin(&b, name, size, arc_rom_key(roms, n, size)) && !arc_blob_load(&b, roms, n)) b.err = true;
-    return arc_blob_end(&b);
+    const uint8_t *p = arc_blob_end(&b);
+    if (!p && !romfs_error()[0]) {      // (not a missing ROM: say which blob)
+        char what[48];
+        snprintf(what, sizeof what, "(%s: no room, or the flash)", name);
+        romfs_missing(arc_game.sets, what);
+    }
+    return p;
 }
 
 bool arc_fb_init(arc_fb *f, int w, int h)
 {
     f->w = w;
     f->h = h;
-    f->part[1] = NULL;
-    f->part[0] = (uint16_t *)calloc((size_t)w * h, 2);
-    if (f->part[0]) {
-        f->split = h;
-        return true;
+    for (int parts = 1; parts <= ARC_FB_PARTS && parts <= h; parts *= 2) {
+        memset(f->part, 0, sizeof f->part);
+        f->split = (h + parts - 1) / parts;
+        bool ok = true;
+        for (int i = 0; i < parts && ok && i * f->split < h; i++) {
+            const int rows = (i + 1) * f->split <= h ? f->split : h - i * f->split;
+            ok = (f->part[i] = (uint16_t *)calloc((size_t)w * rows, 2)) != NULL;
+        }
+        if (ok) return true;
+        for (int i = 0; i < parts; i++) free(f->part[i]);
     }
-    f->split = h / 2;
-    f->part[0] = (uint16_t *)calloc((size_t)w * f->split, 2);
-    f->part[1] = (uint16_t *)calloc((size_t)w * (h - f->split), 2);
-    return f->part[0] && f->part[1];
+    memset(f->part, 0, sizeof f->part);
+    return false;
 }
 
+#if !ARC_FLASH_CACHE
+// romimg.h: on the Pi Zero boards in the flash past the firmware (kept between
+// boots), elsewhere in the RAM
+bool arc_blob_begin(arc_blob *b, const char *name, uint32_t size, uint32_t key)
+{
+    static bool started;
+    if (!started) {
+        ri_game(arc_game.id);
+        started = true;
+    }
+    memset(b, 0, sizeof *b);
+    b->index = 0;                       // (not arc_blob_gfx's in-place RAM path)
+    b->cur = -1;
+    b->size = size;
+    char nm[48];
+    snprintf(nm, sizeof nm, "%.38s-%08x", name, (unsigned)key);
+    const bool fill = ri_begin(&b->ri, nm, size, 0);
+    b->cached = ri_cached(&b->ri);
+    b->err = !fill && !b->cached;
+    return fill;
+}
+void arc_blob_write(arc_blob *b, uint32_t off, const void *src, uint32_t n)
+{
+    ri_write(&b->ri, off, src, n);
+}
+const uint8_t *arc_blob_end(arc_blob *b) { return ri_finish(&b->ri, !b->err); }
+void arc_blob_free(const uint8_t *p) { ri_free(p); }
+#else
 // in the RAM (b->index < 0): everywhere but the CYD, or with no arccache partition
 static bool ram_begin(arc_blob *b, uint32_t size)
 {
@@ -253,16 +307,6 @@ static const uint8_t *ram_end(arc_blob *b)
     return b->ram;
 }
 
-#if !ARC_FLASH_CACHE
-bool arc_blob_begin(arc_blob *b, const char *name, uint32_t size, uint32_t key)
-{
-    (void)name, (void)key;
-    return ram_begin(b, size);
-}
-void arc_blob_write(arc_blob *b, uint32_t off, const void *src, uint32_t n) { ram_write(b, off, src, n); }
-const uint8_t *arc_blob_end(arc_blob *b) { return ram_end(b); }
-void arc_blob_free(const uint8_t *p) { free((void *)p); }
-#else
 // The flash: a header sector (the blobs of the last game built: key, place,
 // done), then the blobs one after another, each from a sector boundary.
 #define SECT 4096u

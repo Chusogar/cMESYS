@@ -1,5 +1,6 @@
 // romfs.c - the ROMs of a machine from storage (see romfs.h).
 #include "romfs.h"
+#include "romimg.h"
 #include "../machine/zx_inflate.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -181,6 +182,9 @@ static void add_wrapped(char *buf, size_t n, int cols, const char *text)
     buf[at] = 0;
 }
 
+// (the boards: whether the card is mounted, the heap)
+void romfs_board_status(char *buf, size_t n) __attribute__((weak));
+
 char *romfs_describe(char *buf, size_t n, int cols)
 {
     if (!n) return buf;
@@ -188,12 +192,18 @@ char *romfs_describe(char *buf, size_t n, int cols)
     if (cols < 16) cols = 16;
     add_wrapped(buf, n, cols, "ROMS NOT FOUND\n\n");
     add_wrapped(buf, n, cols, err[0] ? err : "(unknown)");
-    add_wrapped(buf, n, cols, "\n\nLooked for <set>/<file>, <set>.zip\nand <set>/*.zip in:");
+    add_wrapped(buf, n, cols, "\n\nLooked for <set>/<file>, <set>.zip,\n<set>/*.zip, and loose files and\n.zips in:");
     defaults();
     for (int i = 0; i < ndirs; i++) {
         add_wrapped(buf, n, cols, "\n ");
         add_wrapped(buf, n, cols, dirs[i][0] ? dirs[i] : "(root)");
         add_wrapped(buf, n, cols, "/");
+    }
+    if (romfs_board_status) {
+        char st[768];
+        romfs_board_status(st, sizeof st);
+        add_wrapped(buf, n, cols, "\n\n");
+        add_wrapped(buf, n, cols, st);
     }
     return buf;
 }
@@ -233,10 +243,25 @@ static bool zip_dir(const char *path)
     void *h = f->open(path, &size);
     if (!h) return false;
     bool ok = false;
-    uint32_t tail = size < 65557 ? size : 65557;
+    // the end record: in the last 22 bytes unless the .zip has a comment; the
+    // whole 64 KB window only then (the boards have little heap to spare)
+    uint32_t tail = size < 1024 ? size : 1024;
     uint8_t *t = tail >= 22 ? (uint8_t *)malloc(tail) : NULL;
     uint8_t *cd = NULL;
     if (t && f->read(h, size - tail, t, tail)) {
+        bool found = false;
+        for (int i = (int)tail - 22; i >= 0 && !found; i--) found = rd32(t + i) == 0x06054b50;
+        if (!found && size > tail) {
+            free(t);
+            tail = size < 65557 ? size : 65557;
+            t = (uint8_t *)malloc(tail);
+            if (t && !f->read(h, size - tail, t, tail)) {
+                free(t);
+                t = NULL;
+            }
+        }
+    }
+    if (t) {
         for (int i = (int)tail - 22; i >= 0; i--) {
             if (rd32(t + i) != 0x06054b50) continue;
             uint32_t count = rd16(t + i + 10), cd_size = rd32(t + i + 12), cd_off = rd32(t + i + 16);
@@ -285,6 +310,60 @@ static bool same_name(const char *a, const char *b)
     return !*a && !*b;
 }
 
+// --- streaming (romfs_stream): the file handed out in pieces, not returned --
+static struct {
+    void (*sink)(void *u, uint32_t off, const uint8_t *p, uint32_t n);
+    void *u;
+    uint32_t at, crc;
+} st;
+
+static void st_put(const uint8_t *p, uint32_t n)
+{
+    st.sink(st.u, st.at, p, n);
+    st.crc = romfs_crc32(st.crc, p, n);
+    st.at += n;
+}
+
+static uint8_t *st_done(uint32_t *len)
+{
+    *len = st.at;
+    return (uint8_t *)malloc(1);        // (a token: search() frees what it rejects)
+}
+
+typedef struct { const romfs_io *f; void *h; uint32_t off, left; } st_in;
+
+static int st_read(void *u, uint8_t *buf, int n)
+{
+    st_in *in = (st_in *)u;
+    uint32_t k = in->left < (uint32_t)n ? in->left : (uint32_t)n;
+    if (!k || !in->f->read(in->h, in->off, buf, k)) return 0;
+    in->off += k;
+    in->left -= k;
+    return (int)k;
+}
+
+static void st_write(void *u, const uint8_t *p, uint32_t n) { (void)u; st_put(p, n); }
+
+// (inflating into a buffer: the input first, as st_read reads it)
+typedef struct { st_in in; uint8_t *out; uint32_t at, size; } buf_in;
+static void buf_write(void *u, const uint8_t *p, uint32_t n)
+{
+    buf_in *b = (buf_in *)u;
+    if (b->at > b->size || n > b->size - b->at) n = b->at < b->size ? b->size - b->at : 0;
+    memcpy(b->out + b->at, p, n);
+    b->at += n;
+}
+
+// Copies [off, off + n) of an open file to the sink, 4 KB at a time.
+static bool st_copy(const romfs_io *f, void *h, uint32_t off, uint32_t n)
+{
+    static uint8_t buf[1024];           // (not on the heap: the CYD's is short by now)
+    st_in in = {f, h, off, n};
+    int k;
+    while ((k = st_read(&in, buf, sizeof buf)) > 0) st_put(buf, (uint32_t)k);
+    return in.left == 0;
+}
+
 static uint8_t *zip_read(const zent *z, uint32_t *len)
 {
     const romfs_io *f = the_io();
@@ -292,17 +371,44 @@ static uint8_t *zip_read(const zent *z, uint32_t *len)
     void *h = f->open(zc.path, &size);
     if (!h) return NULL;
     uint8_t lh[30], *comp = NULL, *out = NULL;
+    if (st.sink) {                      // streamed
+        bool ok = false;
+        if (f->read(h, z->local, lh, 30) && rd32(lh) == 0x04034b50) {
+            uint32_t data = z->local + 30 + rd16(lh + 26) + rd16(lh + 28);
+            st.at = 0;
+            st.crc = 0;
+            if (data <= size && z->csize <= size - data) {
+                if (z->method == 0 && z->csize == z->usize) {
+                    ok = st_copy(f, h, data, z->csize);
+                } else if (z->method == 8) {
+                    st_in in = {f, h, data, z->csize};
+                    size_t n = 0;
+                    ok = zx_inflate_raw_stream(st_read, st_write, &in, (size_t)z->usize + 1, &n) && n == z->usize;
+                }
+            }
+        }
+        f->close(h);
+        if (ok && st.crc != z->crc) {
+            fprintf(stderr, "romfs: %s in %s: bad CRC (damaged .zip?)\n", z->name, zc.path);
+            ok = false;
+        }
+        return ok ? st_done(len) : NULL;
+    }
     if (f->read(h, z->local, lh, 30) && rd32(lh) == 0x04034b50) {
         uint32_t data = z->local + 30 + rd16(lh + 26) + rd16(lh + 28);
-        comp = (uint8_t *)malloc(z->csize ? z->csize : 1);
-        if (comp && data <= size && z->csize <= size - data && f->read(h, data, comp, z->csize)) {
+        if (data <= size && z->csize <= size - data) {
             if (z->method == 0 && z->csize == z->usize) {
-                out = comp;
-                comp = NULL;
+                out = (uint8_t *)malloc(z->usize ? z->usize : 1);
+                if (out && !f->read(h, data, out, z->usize)) { free(out); out = NULL; }
             } else if (z->method == 8) {
+                // inflated as it is read (no buffer for the compressed data)
+                out = (uint8_t *)malloc(z->usize ? z->usize : 1);
+                buf_in in = {{f, h, data, z->csize}, out, 0, z->usize};
                 size_t n = 0;
-                out = zx_inflate_raw(comp, z->csize, z->usize, (size_t)z->usize + 1, &n);
-                if (out && n != z->usize) { free(out); out = NULL; }
+                if (out && (!zx_inflate_raw_stream(st_read, buf_write, &in, (size_t)z->usize + 1, &n) || n != z->usize)) {
+                    free(out);
+                    out = NULL;
+                }
             }
         }
     }
@@ -340,6 +446,13 @@ static uint8_t *read_file(const char *path, uint32_t *len)
     uint32_t size = 0;
     void *h = f->open(path, &size);
     if (!h) return NULL;
+    if (st.sink) {                      // streamed
+        st.at = 0;
+        st.crc = 0;
+        bool ok = st_copy(f, h, 0, size);
+        f->close(h);
+        return ok ? st_done(len) : NULL;
+    }
     uint8_t *buf = (uint8_t *)malloc(size ? size : 1);
     if (buf && !f->read(h, 0, buf, size)) { free(buf); buf = NULL; }
     f->close(h);
@@ -366,10 +479,11 @@ static void add_zip(void *user, const char *name)
 // One file, any size: unzipped, in S.zip, in a .zip in S/.
 static uint8_t *find_one(const char *dir, const char *set, const char *name, uint32_t crc, uint32_t *len)
 {
-    char path[PATH_MAX_];
+    static char path[PATH_MAX_];        // (static: the boards' main task has a 3.5 KB stack, and the
+                                        // ROMs are streamed through inflate and the flash below this)
     // unzipped: the name as it is, then lower / upper case
     for (int v = 0; v < 3; v++) {
-        char nm[128];
+        static char nm[128];
         size_t k = 0;
         for (; name[k] && k < sizeof nm - 1; k++)
             nm[k] = v == 0 ? name[k] : v == 1 ? (char)tolower((unsigned char)name[k]) : (char)toupper((unsigned char)name[k]);
@@ -386,13 +500,13 @@ static uint8_t *find_one(const char *dir, const char *set, const char *name, uin
         join(path, dir, set, nm);
         uint8_t *b = read_file(path, len);
         if (b) {
-            if (crc && romfs_crc32(0, b, *len) != crc)
-                fprintf(stderr, "romfs: %s has CRC %08x, expected %08x\n", path, (unsigned)romfs_crc32(0, b, *len), (unsigned)crc);
+            const uint32_t got = st.sink ? st.crc : romfs_crc32(0, b, *len);
+            if (crc && got != crc) fprintf(stderr, "romfs: %s has CRC %08x, expected %08x\n", path, (unsigned)got, (unsigned)crc);
             return b;
         }
     }
     // the set's .zip
-    char zname[PATH_MAX_];
+    static char zname[PATH_MAX_];
     snprintf(zname, sizeof zname, "%s.zip", set);
     join(path, dir, "", zname);
     if (set[0] && zip_dir(path)) {
@@ -406,7 +520,7 @@ static uint8_t *find_one(const char *dir, const char *set, const char *name, uin
     if (path[0] && path[strlen(path) - 1] == '/') path[strlen(path) - 1] = 0;
     if (the_io()->list && the_io()->list(path, add_zip, &z)) {
         for (int i = 0; i < z.n; i++) {
-            char zp[PATH_MAX_];
+            static char zp[PATH_MAX_];
             join(zp, dir, set, z.names[i]);
             if (!zip_dir(zp)) continue;
             uint8_t *b = zip_find(name, crc, len);
@@ -459,6 +573,60 @@ static void defaults(void)
     if (!ndirs) romfs_default_dirs(NULL);
 }
 
+// --- the loose search: roms/<file>, then every roms/*.zip --------------------
+typedef struct {
+    const char *dir, *name;
+    uint32_t crc, size, len;
+    uint8_t *found;
+} loose_ctx;
+
+static bool loose_ok(loose_ctx *c, uint8_t *b, uint32_t n)
+{
+    if (b && (!c->crc || (st.sink ? st.crc : romfs_crc32(0, b, n)) == c->crc) && (!c->size || n == c->size)) {
+        c->found = b;
+        c->len = n;
+        return true;
+    }
+    free(b);
+    return false;
+}
+
+static void loose_zip(void *user, const char *zip)
+{
+    loose_ctx *c = (loose_ctx *)user;
+    size_t l = strlen(zip);
+    if (c->found || l <= 4 || !same_name(zip + l - 4, ".zip")) return;
+    static char zp[PATH_MAX_];
+    join(zp, c->dir, "", zip);
+    if (!zip_dir(zp)) return;
+    for (int i = 0; i < zc.n; i++) {
+        const zent *z = &zc.e[i];
+        if (c->crc ? z->crc != c->crc : !same_name(z->name, c->name)) continue;
+        if (c->size && z->usize != c->size) continue;
+        uint32_t n = 0;
+        uint8_t *b = zip_read(z, &n);
+        if (loose_ok(c, b, n)) return;
+    }
+}
+
+static uint8_t *loose_one(const char *dir, const char *name, uint32_t crc, uint32_t size, uint32_t *len)
+{
+    loose_ctx c = { dir, name, crc, size, 0, NULL };
+    static char path[PATH_MAX_];
+    uint32_t n = 0;
+    join(path, dir, "", name);
+    uint8_t *b = read_file(path, &n);
+    if (loose_ok(&c, b, n)) {
+        *len = c.len;
+        return c.found;
+    }
+    // (only with a CRC: a name alone could be any machine's; and not the root)
+    if (!crc || !dir[0] || !the_io()->list) return NULL;
+    the_io()->list(dir, loose_zip, &c);
+    if (c.found) *len = c.len;
+    return c.found;
+}
+
 static uint8_t *search(const char *const *sets, const char *name, uint32_t crc, uint32_t size, uint32_t *len,
                        bool *wrong_size)
 {
@@ -478,6 +646,16 @@ static uint8_t *search(const char *const *sets, const char *name, uint32_t crc, 
             *len = n;
             return b;
         }
+    // Not in its set: a ROM folder without set folders (the files, or other
+    // .zips, straight in roms/), by CRC (by name only when there is no CRC).
+    for (int d = 0; d < ndirs; d++) {
+        uint32_t n = 0;
+        uint8_t *b = loose_one(dirs[d], name, crc, size, &n);
+        if (b) {
+            *len = n;
+            return b;
+        }
+    }
     return NULL;
 }
 
@@ -504,13 +682,31 @@ uint8_t *romfs_get(const char *const *sets, const char *name, uint32_t crc, uint
     return b;
 }
 
+bool romfs_stream(const char *const *sets, const char *name, uint32_t crc, uint32_t size,
+                  void (*sink)(void *u, uint32_t off, const uint8_t *p, uint32_t n), void *u)
+{
+    st.sink = sink;
+    st.u = u;
+    uint8_t *b = romfs_get(sets, name, crc, size, NULL);
+    st.sink = NULL;
+    free(b);
+    return b != NULL;
+}
+
+typedef struct { uint8_t *dst; uint32_t size; } into_ctx;
+static void into_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    into_ctx *c = (into_ctx *)u;
+    if (off >= c->size) return;
+    memcpy(c->dst + off, p, n < c->size - off ? n : c->size - off);
+}
+
+// (streamed straight into dst: no second buffer of its size, nor of the
+// compressed data; the boards' heap is small)
 bool romfs_get_into(const char *const *sets, const char *name, uint32_t crc, uint8_t *dst, uint32_t size)
 {
-    uint8_t *b = romfs_get(sets, name, crc, size, NULL);
-    if (!b) return false;
-    memcpy(dst, b, size);
-    free(b);
-    return true;
+    into_ctx c = {dst, size};
+    return romfs_stream(sets, name, crc, size, into_sink, &c);
 }
 
 uint8_t *romfs_get_any(const char *const *sets, const romfs_cand *c, uint32_t *len, const char **found)
@@ -562,13 +758,40 @@ uint8_t *romfs_get_any(const char *const *sets, const romfs_cand *c, uint32_t *l
     return NULL;
 }
 
+typedef struct { romimg *img; uint32_t size; } img_ctx;
+static void img_sink(void *u, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    img_ctx *c = (img_ctx *)u;
+    if (off >= c->size) return;
+    ri_write(c->img, off, p, n < c->size - off ? n : c->size - off);
+}
+
 bool romfs_fill(const char *const *sets, const romfs_entry *e, int n)
 {
     bool ok = true;
     char first[sizeof err] = "";
     err[0] = 0;
+    // On the boards without PSRAM the ROMs go to the flash (romimg.h), read in
+    // place as the ROMs built in were: no RAM for them
+    ri_game(sets && sets[0] ? sets[0] : "romfs");
+    const bool flash = ri_flash();
     for (int i = 0; i < n; i++) {
         if (*e[i].ptr) continue;                 // compiled in
+        if (flash) {
+            romimg r;
+            const char *nm = e[i].cands && e[i].cands->name ? e[i].cands->name : "rom";
+            bool got = !ri_begin(&r, nm, e[i].size, 0xff) && ri_cached(&r);
+            for (const romfs_cand *k = e[i].cands; !got && k && k->name; k++) {
+                img_ctx ic = {&r, e[i].size};
+                got = romfs_stream(sets, k->name, k->crc, 0, img_sink, &ic);
+                if (got) fprintf(stderr, "romfs: %s <- %s (flash)\n", sets && sets[0] ? sets[0] : "", k->name);
+            }
+            const uint8_t *p = ri_finish(&r, got);
+            if (p) {
+                *e[i].ptr = (uint8_t *)p;
+                continue;
+            }
+        } else {
         uint32_t len = 0;
         const char *found = NULL;
         uint8_t *b = romfs_get_any(sets, e[i].cands, &len, &found);
@@ -585,6 +808,7 @@ bool romfs_fill(const char *const *sets, const romfs_entry *e, int n)
             fprintf(stderr, "romfs: %s <- %s\n", sets && sets[0] ? sets[0] : "", found);
             *e[i].ptr = b;
             continue;
+        }
         }
         if (e[i].required && ok) {
             ok = false;

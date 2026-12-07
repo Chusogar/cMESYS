@@ -8,6 +8,7 @@
 // header); their inputs follow dsp-cpp's MachineInputs.
 #ifndef ARC_H
 #define ARC_H
+#include "../../../rom/romimg.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -106,6 +107,7 @@ int arc_combine(const double *w, int n, unsigned bits);
 // stays across boots (rebuilt when its key changes) and is read memory-mapped.
 // Its writes go forward: each one at or past the 4 KB sector of the last.
 typedef struct {
+    romimg ri;                      // (elsewhere: an image, romimg.h: the Pi Zeros' flash, or the RAM)
     uint8_t *ram;                   // RAM: the data; flash: the sector being written
     uint32_t off, size;             // flash: where it is in the partition
     int index, cur;                 // flash: its entry, the sector in `ram`
@@ -134,11 +136,13 @@ const uint8_t *arc_rom_blob(const char *name, const arc_rom *roms, int n, uint32
 // The picture in one block, or two when no piece of RAM is that large (the
 // CYD): rows [0, split) in part[0], the rest in part[1]. A core with one sets
 // arc_frame_row_hook so the frontends read it a row at a time.
-typedef struct { uint16_t *part[2]; int split, w, h; } arc_fb;
+// A frame buffer in 1, 2, 4 ... 32 bands of `split` rows (the CYD's heap is in pieces)
+#define ARC_FB_PARTS 32
+typedef struct { uint16_t *part[ARC_FB_PARTS]; int split, w, h; } arc_fb;
 bool arc_fb_init(arc_fb *f, int w, int h);
 static inline uint16_t *arc_fb_row(const arc_fb *f, int y)
 {
-    return y < f->split ? f->part[0] + (size_t)y * f->w : f->part[1] + (size_t)(y - f->split) * f->w;
+    return f->part[y / f->split] + (size_t)(y % f->split) * f->w;
 }
 static inline const uint16_t *arc_fb_whole(const arc_fb *f) { return f->split >= f->h ? f->part[0] : NULL; }
 extern const uint16_t *(*arc_frame_row_hook)(int y);

@@ -12,7 +12,33 @@ typedef struct {
     uint8_t *out;
     size_t out_len, out_cap, out_max;
     bool fail;
+    // streaming (zx_inflate_raw_stream): the input read in pieces, the output
+    // kept in a 32 KB window and handed out 4 KB at a time
+    int (*rd)(void *u, uint8_t *buf, int n);
+    void (*wr)(void *u, const uint8_t *p, uint32_t n);
+    void *u;
+    uint8_t *win, *inbuf;
 } zstate;
+
+#define WIN 0x8000u
+#define PIECE 0x1000u
+
+static bool more(zstate *s)
+{
+    if (!s->rd) return false;
+    int n = s->rd(s->u, s->inbuf, (int)PIECE);
+    if (n <= 0) return false;
+    s->in = s->inbuf;
+    s->in_len = (size_t)n;
+    s->in_pos = 0;
+    return true;
+}
+
+static int next_byte(zstate *s)
+{
+    if (s->in_pos >= s->in_len && !more(s)) { s->fail = true; return -1; }
+    return s->in[s->in_pos++];
+}
 
 typedef struct {
     short count[16];
@@ -23,8 +49,9 @@ static int bits(zstate *s, int need)
 {
     uint32_t val = s->bitbuf;
     while (s->bitcnt < need) {
-        if (s->in_pos >= s->in_len) { s->fail = true; return 0; }
-        val |= (uint32_t)s->in[s->in_pos++] << s->bitcnt;
+        int c = next_byte(s);
+        if (c < 0) return 0;
+        val |= (uint32_t)c << s->bitcnt;
         s->bitcnt += 8;
     }
     s->bitbuf = val >> need;
@@ -34,6 +61,12 @@ static int bits(zstate *s, int need)
 
 static bool put(zstate *s, uint8_t b)
 {
+    if (s->win) {
+        if (s->out_len >= s->out_max) { s->fail = true; return false; }
+        s->win[s->out_len++ & (WIN - 1)] = b;
+        if ((s->out_len & (PIECE - 1)) == 0) s->wr(s->u, s->win + ((s->out_len - PIECE) & (WIN - 1)), PIECE);
+        return true;
+    }
     if (s->out_len >= s->out_cap) {
         if (s->out_cap >= s->out_max) { s->fail = true; return false; }
         size_t cap = s->out_cap ? s->out_cap * 2 : 4096;
@@ -108,9 +141,10 @@ static bool codes(zstate *s, const huff *lencode, const huff *distcode)
             int dsym = decode(s, distcode);
             if (dsym < 0 || dsym >= 30) return false;
             size_t dist = (size_t)(kDbase[dsym] + bits(s, kDext[dsym]));
-            if (s->fail || dist > s->out_len) return false;
+            if (s->fail || dist > s->out_len || (s->win && dist > WIN)) return false;
             while (len--) {
-                if (!put(s, s->out[s->out_len - dist])) return false;
+                uint8_t b = s->win ? s->win[(s->out_len - dist) & (WIN - 1)] : s->out[s->out_len - dist];
+                if (!put(s, b)) return false;
             }
         }
     }
@@ -120,12 +154,15 @@ static bool stored(zstate *s)
 {
     s->bitbuf = 0;
     s->bitcnt = 0;
-    if (s->in_pos + 4 > s->in_len) return false;
-    unsigned len = s->in[s->in_pos] | (s->in[s->in_pos + 1] << 8);
-    unsigned nlen = s->in[s->in_pos + 2] | (s->in[s->in_pos + 3] << 8);
-    s->in_pos += 4;
-    if (len != (~nlen & 0xffff) || s->in_pos + len > s->in_len) return false;
-    while (len--) if (!put(s, s->in[s->in_pos++])) return false;
+    int h[4];
+    for (int i = 0; i < 4; i++) h[i] = next_byte(s);
+    if (s->fail) return false;
+    unsigned len = (unsigned)(h[0] | (h[1] << 8)), nlen = (unsigned)(h[2] | (h[3] << 8));
+    if (len != (~nlen & 0xffff) || (!s->rd && s->in_pos + len > s->in_len)) return false;
+    while (len--) {
+        int c = next_byte(s);
+        if (c < 0 || !put(s, (uint8_t)c)) return false;
+    }
     return true;
 }
 
@@ -134,7 +171,7 @@ static bool fixed(zstate *s)
     static huff lencode, distcode;
     static bool built;
     if (!built) {
-        short lengths[288];
+        static short lengths[288];
         int sym = 0;
         for (; sym < 144; sym++) lengths[sym] = 8;
         for (; sym < 256; sym++) lengths[sym] = 9;
@@ -151,8 +188,8 @@ static bool fixed(zstate *s)
 static bool dynamic(zstate *s)
 {
     static const short order[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
-    short lengths[320];
-    huff lencode, distcode;
+    static short lengths[320];          // (static: small stacks on the boards)
+    static huff lencode, distcode;
     int nlen = bits(s, 5) + 257, ndist = bits(s, 5) + 1, ncode = bits(s, 4) + 4;
     if (s->fail || nlen > 286 || ndist > 30) return false;
     int index;
@@ -240,4 +277,24 @@ uint8_t *zx_inflate(const uint8_t *src, size_t src_len, size_t expected, size_t 
 uint8_t *zx_inflate_raw(const uint8_t *src, size_t src_len, size_t expected, size_t max, size_t *out_len)
 {
     return inflate_from(1, src, src_len, expected, max, out_len);
+}
+
+bool zx_inflate_raw_stream(int (*rd)(void *u, uint8_t *buf, int n), void (*wr)(void *u, const uint8_t *p, uint32_t n),
+                           void *u, size_t max, size_t *out_len)
+{
+    zstate s;
+    memset(&s, 0, sizeof s);
+    s.rd = rd;
+    s.wr = wr;
+    s.u = u;
+    s.out_max = max ? max : (size_t)64 << 20;
+    s.win = (uint8_t *)malloc(WIN);
+    s.inbuf = (uint8_t *)malloc(PIECE);
+    bool ok = s.win && s.inbuf && run(&s);
+    if (ok && (s.out_len & (PIECE - 1)))
+        wr(u, s.win + ((s.out_len & ~(size_t)(PIECE - 1)) & (WIN - 1)), (uint32_t)(s.out_len & (PIECE - 1)));
+    free(s.win);
+    free(s.inbuf);
+    if (ok && out_len) *out_len = s.out_len;
+    return ok;
 }

@@ -967,6 +967,18 @@ void pico_port_early(void)
 // (romfs_sd.c: before the microSD is first read)
 void romfs_board_prepare(void) { pico_port_early(); }
 
+// (rom/romimg.c) The ROM images go to the flash past the firmware, unless
+// the PSRAM can hold them or the picture already runs (core 1 and the HDMI:
+// the flash is not written under them).
+bool romimg_board_ram(void)
+{
+    pico_port_early();
+#ifdef PIZERO_FB
+    if (psram_total > 0) return true;
+#endif
+    return video_on;
+}
+
 void pico_port_open(const pico_port_cfg *c)
 {
     cfg = *c;

@@ -53,7 +53,7 @@ case $G in
 indytemp|roadrunn)
     cc $CFLAGS -DAS1_HOOK_PC -o $T/gen_roms tools/gen_roms_atarisy1.c $AS1/atarisy1_roms.c $AS1/atarisy1_core.c \
        $M/sound/ym2151.c $M/sound/pokey.c $M/sound/tms5220.c $M/machine/via6522.c $M/machine/slapstic.c \
-       $M/video/atari_mo.c $M/rom/romfs.c $M/machine/zx_inflate.c $M68K -lm
+       $M/video/atari_mo.c $M/rom/romfs.c $M/rom/romimg.c $M/machine/zx_inflate.c $M68K -lm
     $T/gen_roms $G roms/$G roms/atarisy1 $D/rom_data.c
     CYC=1 ;;
 snowbros)

@@ -4,6 +4,7 @@
 // roms/atarisy1/, or MAME's <game>.zip and atarisy1.zip).
 #include "atarisy1_roms.h"
 #include "../../../rom/romfs.h"
+#include "../../../rom/romimg.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -111,6 +112,147 @@ static const uint8_t *chunk_of(void *u, int i)
     return (i >= 0 && i < (int)(sizeof gfx_chunks / sizeof gfx_chunks[0])) ? gfx_chunks[i] : NULL;
 }
 
+// From storage, into images (romimg.h: in the CYD's flash, kept between boots).
+typedef struct { romimg *img; uint32_t (*map)(uint32_t, uint32_t); uint32_t off; } map_ctx;
+static void map_sink(void *u, uint32_t at, const uint8_t *p, uint32_t n)
+{
+    map_ctx *c = (map_ctx *)u;
+    for (uint32_t i = 0; i < n; i++) ri_set(c->img, c->map(at + i, c->off), p[i]);
+}
+
+// A ROM (any of its '|' names) streamed into an image through map (no RAM buffer).
+static bool to_image(romimg *img, const char *names, uint32_t length, uint32_t (*map)(uint32_t at, uint32_t off),
+                     uint32_t off, char *err, int errlen)
+{
+    if (ri_cached(img)) return true;
+    map_ctx c = {img, map, off};
+    for (const char *s = names; s;) {
+        const char *bar = strchr(s, '|');
+        char name[64];
+        const size_t len = bar ? (size_t)(bar - s) : strlen(s);
+        if (len < sizeof name) {
+            memcpy(name, s, len);
+            name[len] = 0;
+            if (romfs_stream(fs_sets, name, 0, length, map_sink, &c)) return true;
+        }
+        s = bar ? bar + 1 : NULL;
+    }
+    char first[64];
+    const char *bar = strchr(names, '|');
+    snprintf(first, sizeof first, "%.*s", bar ? (int)(bar - names) : 60, names);
+    romfs_missing(fs_sets, first);
+    snprintf(err, (size_t)errlen, "missing %s", first);
+    return false;
+}
+
+static uint32_t lane(uint32_t k, uint32_t off) { return (off & ~1u) + 2 * k + (off & 1); }
+static uint32_t indy_lane(uint32_t k, uint32_t off)      // the program at $10000, the SLAPSTIC banks at $80000
+{
+    const uint32_t o = lane(k, off);
+    return o < 0x28000 ? 0x10000 + o : 0x80000 + (o - 0x28000);
+}
+static uint32_t flat(uint32_t k, uint32_t off) { return off + k; }
+
+static const uint8_t *back_base;
+static int back_slot[0x300000 / 0x4000];
+static const uint8_t *chunk_staged(void *u, int i)
+{
+    (void)u;
+    return (i >= 0 && i < (int)(sizeof back_slot / sizeof back_slot[0]) && back_slot[i] >= 0)
+               ? back_base + (size_t)back_slot[i] * 0x4000 : NULL;
+}
+
+static bool load_storage(as1_game g, as1_roms *roms, char *err, int errlen)
+{
+    const bool rr = g == AS1_ROADRUNN;
+    const rom_entry *t_prog = rr ? rr_prog : prog, *t_sound = rr ? rr_sound : sound;
+    const rom_entry *t_back = rr ? rr_back : back, *t_proms = rr ? rr_proms : proms;
+    const size_t n_prog = rr ? N(rr_prog) : N(prog), n_sound = rr ? N(rr_sound) : N(sound);
+    const size_t n_back = rr ? N(rr_back) : N(back), n_proms = rr ? N(rr_proms) : N(proms);
+    for (size_t i = 0; i < sizeof back_slot / sizeof back_slot[0]; i++) back_slot[i] = -1;
+    int nslot = 0;
+    for (size_t i = 0; i < n_back; i++)
+        for (uint32_t o = 0; o < t_back[i].length; o += 0x4000) back_slot[(t_back[i].offset + o) / 0x4000] = nslot++;
+    ri_game(rr ? "roadrunn" : "indytemp");
+    romimg img_main, img_snd, img_tiles[AS1_GFX_BANKS], img_back = {0};
+    bool fill = ri_begin(&img_main, "main", AS1_MAIN_IMAGE, 0);
+    fill |= ri_begin(&img_snd, "sound", 0xc000, 0);
+    bool has[AS1_GFX_BANKS] = {false};
+    for (int bank = 1; bank < AS1_GFX_BANKS && 0x80000u * (uint32_t)(bank - 1) < as1_gfx_bytes(g); bank++) {
+        const uint32_t offset = 0x80000u * (uint32_t)(bank - 1);
+        for (int k = 0; k < 4; k++)
+            for (int half = 0; half < 2; half++)
+                has[bank] |= back_slot[(offset + (uint32_t)k * 0x10000u + (uint32_t)half * 0x4000u) / 0x4000] >= 0;
+        if (has[bank]) {
+            char name[8];
+            snprintf(name, sizeof name, "tiles%d", bank);
+            fill |= ri_begin(&img_tiles[bank], name, AS1_TILES_PER_BANK * 8 * 4, 0);
+        }
+    }
+    // the characters and the PROMs: images too (no RAM)
+    romimg img_ch, img_pr;
+    ri_begin(&img_ch, "chars", 0x2000, 0);
+    ri_begin(&img_pr, "proms", 0x400, 0);
+    bool ok = to_image(&img_ch, chars[0].names, chars[0].length, flat, 0, err, errlen);
+    for (size_t i = 0; ok && i < n_proms; i++)
+        ok = to_image(&img_pr, t_proms[i].names, t_proms[i].length, flat, t_proms[i].offset, err, errlen);
+    const uint8_t *ch = ri_finish(&img_ch, ok), *pr = ri_finish(&img_pr, ok);
+    ok = ok && ch && pr;
+    if (ok && fill) {
+        for (size_t i = 0; ok && i < N(bios); i++)
+            ok = to_image(&img_main, bios[i].names, bios[i].length, lane, bios[i].offset, err, errlen);
+        for (size_t i = 0; ok && i < n_prog; i++)
+            ok = to_image(&img_main, t_prog[i].names, t_prog[i].length, rr ? lane : indy_lane, t_prog[i].offset, err, errlen);
+        for (size_t i = 0; ok && i < n_sound; i++)
+            ok = to_image(&img_snd, t_sound[i].names, t_sound[i].length, flat, t_sound[i].offset - 0x4000, err, errlen);
+        // the graphics ROMs, as they are, then packed a bank at a time
+        if (ok) ok = ri_begin(&img_back, "back", (uint32_t)nslot * 0x4000, 0) || ri_cached(&img_back);
+        for (size_t i = 0; ok && i < n_back; i++)
+            ok = to_image(&img_back, t_back[i].names, t_back[i].length, flat,
+                          (uint32_t)back_slot[t_back[i].offset / 0x4000] * 0x4000, err, errlen);
+        back_base = ri_finish(&img_back, ok);
+        ok = ok && back_base;
+        static uint32_t rows[256];
+        for (int bank = 1; ok && bank < AS1_GFX_BANKS; bank++) {
+            if (!has[bank]) continue;
+            const uint32_t offset = 0x80000u * (uint32_t)(bank - 1);
+            const uint8_t *planes[4][2];
+            for (int k = 0; k < 4; k++)
+                for (int half = 0; half < 2; half++)
+                    planes[k][half] = chunk_staged(NULL, (int)((offset + (uint32_t)k * 0x10000u + (uint32_t)half * 0x4000u) / 0x4000));
+            for (unsigned at = 0; at < AS1_TILES_PER_BANK * 8; at++) {     // as as1_pack_bank
+                uint32_t row = 0;
+                for (int k = 0; k < 4; k++) {
+                    const uint8_t *p = planes[k][at >> 14];
+                    uint8_t b = p ? (uint8_t)~p[at & 0x3fff] : 0;
+                    for (int x = 0; x < 8; x++) row |= (uint32_t)((b >> (7 - x)) & 1) << (4 * x + k);
+                }
+                rows[at & 255] = row;
+                if ((at & 255) == 255) ri_write(&img_tiles[bank], (at - 255) * 4, rows, sizeof rows);
+            }
+        }
+    }
+    romfs_release();
+    roms->main = ri_finish(&img_main, ok);
+    roms->sound = ri_finish(&img_snd, ok);
+    for (int bank = 1; bank < AS1_GFX_BANKS; bank++)
+        if (has[bank]) {
+            roms->tiles[bank] = (const uint32_t *)ri_finish(&img_tiles[bank], ok);
+            ok = ok && roms->tiles[bank];
+        }
+    ok = ok && roms->main && roms->sound;
+    if (!ok) {
+        if (!err[0]) snprintf(err, (size_t)errlen, "%s", romfs_error()[0] ? romfs_error() : "no room for the ROMs");
+        if (!romfs_error()[0]) romfs_missing(fs_sets, "(no room for the ROM images)");
+        ri_free(ch);
+        ri_free(pr);
+        return false;
+    }
+    roms->chars = ch;
+    roms->proms = pr;
+    return true;
+}
+
 bool as1_load_roms(as1_game g, const char *dir, const char *bios_dir, as1_roms *roms, char *err, int errlen)
 {
     static const char *const indy_sets[] = {"indytemp", "atarisy1", NULL};
@@ -118,6 +260,10 @@ bool as1_load_roms(as1_game g, const char *dir, const char *bios_dir, as1_roms *
     fs_sets = g == AS1_ROADRUNN ? rr_sets : indy_sets;
     memset(roms, 0, sizeof *roms);
     roms->game = g;
+    if (!dir) {
+        if (errlen > 0) err[0] = 0;
+        return load_storage(g, roms, err, errlen);
+    }
     const bool rr = g == AS1_ROADRUNN;
     const rom_entry *t_prog = rr ? rr_prog : prog, *t_sound = rr ? rr_sound : sound;
     const rom_entry *t_back = rr ? rr_back : back, *t_proms = rr ? rr_proms : proms;
