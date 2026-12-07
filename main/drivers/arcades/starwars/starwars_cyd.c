@@ -10,7 +10,9 @@
 // crosshair goes there, and fires while touched), or the Nunchuk's stick
 // (Z fire, C the thumb button). BOOT (or Nunchuk C+Z): coin, then start;
 // BOOT held 2 s: the other game. Serial: 5 coin, 1 start, space fire,
-// w/a/s/d the yoke, g the other game.
+// w/a/s/d the yoke, g the other game. On the VGA32, the PS/2 mouse is the
+// yoke once it moves (the crosshair where it points; left / right buttons
+// fire).
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -57,6 +59,11 @@ static void input_task(void *arg)
     int64_t boot_t0 = 0;
     bool switched = false;
     int sx = 0x80, sy = 0x80;               // the serial keys' yoke
+#ifdef CYD_MOUSE
+    int last_mx = -1, last_my = -1;
+    bool mouse_yoke = false;
+    cyd_mouse_raw(true);                    // (the mouse is the yoke, not the touch)
+#endif
     for (;;) {
         bool coin = false, start = false, f1 = false, f2 = false, f3 = false;
         int x = in_x, y = in_y;
@@ -65,6 +72,20 @@ static void input_task(void *arg)
         nunchuk_read(&nc);
         bool nc_combo = nc.ok && nc.c && nc.z;
         int tx, ty;
+#ifdef CYD_MOUSE
+        unsigned mb;
+        const bool mouse = cyd_mouse(&tx, &ty, &mb);
+        if (mouse && (tx != last_mx || ty != last_my || mb)) mouse_yoke = true;
+        if (mouse) last_mx = tx, last_my = ty;
+        if (nc.ok && (nc.jx != 128 || nc.jy != 128)) mouse_yoke = false;   // (the cursor keys)
+        if (mouse && mouse_yoke) {
+            x = scale255(tx, 320);
+            y = scale255(ty, 240);
+            f1 = (mb & 1) != 0;
+            f2 = (mb & 2) != 0;
+            if (nc.ok && !nc_combo) f1 |= nc.z, f3 = nc.c;
+        } else
+#endif
         if (touch_get(&tx, &ty)) {
             x = scale255(tx, 320);
             y = scale255(ty, 240);

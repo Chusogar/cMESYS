@@ -4,7 +4,8 @@
 // <set>.zip; --roms DIR) when they are not built in.
 //
 //   5 / 6 coin, 1 / 2 start, cursors the joystick, Z / X / C buttons 1-3,
-//   F3 reset, P pause, Esc quit (sdl_port.h)
+//   F3 reset, P pause, Esc quit (sdl_port.h). Operation Wolf's gun and Star Wars
+//   Trilogy's yoke: the mouse (its left / right buttons: buttons 1 / 2).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,9 @@ int main(int argc, char **argv)
     const int w = arc_game.w, h = arc_game.h;
     sdl_port_cfg cfg = { arc_game.title, w, h, w > 400 || h > 400 ? 2 : 3, arc_game.audio_rate, arc_game.fps, false };
     if (!sdl_port_open(&cfg)) return 1;
+    if (arc_game.gun) sdl_port_pointer_enable(true);   // (the mouse aims; the cursors too)
+    int last_px = -1, last_py = -1;
+    bool aiming = false;
 #ifndef __ANDROID__
     script = getenv("ARC_INPUT");
 #endif
@@ -68,6 +72,19 @@ int main(int argc, char **argv)
         if (k & SP_B4) in.p[0] |= AP_B4;
         if (k & SP_START1) in.p[0] |= AP_START;
         if (k & SP_START2) in.p[1] |= AP_START;
+        int px, py;
+        uint32_t mb;
+        if (arc_game.gun && sdl_port_pointer(&px, &py, &mb)) {
+            // the mouse aims once it moves (or clicks); the cursors take over again
+            if (px != last_px || py != last_py || mb) aiming = true;
+            last_px = px, last_py = py;
+            if (k & (SP_UP | SP_DOWN | SP_LEFT | SP_RIGHT)) aiming = false;
+            if (aiming) {
+                in.aim = true, in.aim_x = px, in.aim_y = py;
+                if (mb & 1) in.p[0] |= AP_B1;
+                if (mb & 2) in.p[0] |= AP_B2;
+            }
+        }
         run_script(frame++, &in);
         arc_input(&in);
         const int16_t *audio;

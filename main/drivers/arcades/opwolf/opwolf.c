@@ -37,7 +37,7 @@ static const arc_rom kSprites[] = {{"b20-14.72", 0x80000, 0, 0x89f889e5}};
 static const arc_rom kAdpcm[] = {{"b20-08.21", 0x80000, 0, 0xf3e19c64}};
 
 const arc_info arc_game = { "opwolf", "Operation Wolf", "Taito", 1987, W, H, FPS, RATE, kSets,
-                            { "FIRE", "GRENADE", NULL, NULL }, ARC_JOY_8WAY };
+                            { "FIRE", "GRENADE", NULL, NULL }, ARC_JOY_8WAY, true };
 
 static const int kPX[16] = {8, 12, 0, 4, 24, 28, 16, 20, 40, 44, 32, 36, 56, 60, 48, 52};
 static const int kTY[8] = {0, 32, 64, 96, 128, 160, 192, 224};
@@ -925,6 +925,7 @@ void arc_input(const arc_in *in)
     if (p & AP_B2) O.in1 &= 0xfd;
     if (p & AP_START) O.in1 &= 0xef;
     int x = O.gun_x, y = O.gun_y;
+    if (in->aim) x = 15 + in->aim_x, y = in->aim_y;     // the mouse: the sight where it points
     if (p & AP_LEFT) x -= 4;
     if (p & AP_RIGHT) x += 4;
     if (p & AP_UP) y -= 4;

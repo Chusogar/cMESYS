@@ -503,7 +503,7 @@ La [TTGO VGA32](https://github.com/LilyGO/FabGL) v1.4 (ESP32-WROVER con 4 MB de 
 |---|---|
 | Vídeo | VGA 320x240 (señal 640x480 a 60 Hz), 64 colores: I2S1 en modo LCD con DMA (R 21/22, G 18/19, B 4/5, HSync 23, VSync 15) |
 | Teclado PS/2 (CLK 33, DATA 32) | cursores, Ctrl y Alt = el Nunchuk (palanca, Z, C); F1 = el botón BOOT; el resto se escribe en el puerto serie que lee cada máquina |
-| Ratón PS/2 (CLK 26, DATA 27) | el puntero; el clic izquierdo = tocar la pantalla |
+| Ratón PS/2 (CLK 26, DATA 27) | el puntero; el clic izquierdo = tocar la pantalla (en Operation Wolf y Star Wars, la mira y los disparos) |
 | Sonido | DAC en GPIO25 (el jack de 3,5 mm) |
 | microSD | MISO 2, MOSI 12, CLK 14, CS 13 |
 | PSRAM | las reservas grandes (RAM de las máquinas, ROMs leídas de la microSD) |
@@ -590,6 +590,8 @@ Para flashear, mantén BOOT al enchufar el USB-C nativo; aparece la unidad `RP23
 ### Escritorio, web y RP2040/RP2350 con teclado USB
 
 Comunes a las recreativas: `5`/`6` moneda, `1`/`2` start, cursores, `Z`/Ctrl botón 1, `X`/Alt botón 2, `C`/Espacio botón 3, `V`/Mayús izquierda botón 4, F3 reset, P pausa, ESC salir. En las placas, un mando USB usa la cruceta, A/B/X/Y como botones 1/2/3/4, SELECT moneda, START start y SELECT+START reset.
+
+Con ratón (escritorio Windows / Linux / macOS, web y TTGO VGA32): en Operation Wolf la mira va donde apunta el ratón (clic izquierdo dispara, derecho granada); en Star Wars / Empire Strikes Back y Star Wars Trilogy el ratón es la palanca de vuelo (la mira donde apunta; clic izquierdo y derecho, los dos disparos). El ratón manda en cuanto se mueve; los cursores vuelven a mandar al pulsarlos.
 
 | Recreativa | Botones |
 |---|---|

@@ -66,6 +66,12 @@ bool sdl_port_turbo(void);
 void sdl_port_mouse_enable(bool on);
 uint32_t sdl_port_mouse(int *dx, int *dy);
 bool sdl_port_mouse_captured(void);
+// The pointer over the picture (a light gun, a yoke: after
+// sdl_port_pointer_enable(true); the system's pointer hidden): true and its
+// place in the picture's pixels and the buttons held (bit 0 left, 1 right,
+// 2 middle); false when it is not over the picture.
+void sdl_port_pointer_enable(bool on);
+bool sdl_port_pointer(int *x, int *y, uint32_t *buttons);
 
 // An analog control on the screen (Android: Star Wars' flight yoke) held:
 // true and its position, 0..255 each way (0x80 the centre; x 0 left, y 0 up).

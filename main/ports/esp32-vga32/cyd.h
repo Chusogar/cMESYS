@@ -88,6 +88,13 @@ void draw_button(int x, int y, int w, int h, const char *label, int sc, uint16_t
 void xpt_init(void);
 bool xpt_read_raw(int *ra, int *rb);
 bool touch_get(int *x, int *y);
+// The mouse itself (the TTGO VGA32 only: CYD_MOUSE): cyd_mouse_raw(true) hands
+// it to the game (no pointer drawn, clicks no longer touch); cyd_mouse() the
+// pointer in the current orientation and the buttons (bit 0 left, 1 right,
+// 2 middle), false with no mouse.
+#define CYD_MOUSE 1
+void cyd_mouse_raw(bool on);
+bool cyd_mouse(int *x, int *y, unsigned *buttons);
 void calibrate(void);
 void run_menu(bool wait_forever);
 void crash_report_init(void);

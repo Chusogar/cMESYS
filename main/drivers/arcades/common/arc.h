@@ -38,6 +38,11 @@ enum {
 typedef struct {
     unsigned p[2];                  // players 1 and 2 (AP_*)
     bool coin1, coin2, service;
+    // a light gun or a yoke (arc_info.gun): aim true when the mouse points at
+    // the picture, (aim_x, aim_y) the pixel (the mouse's left / right buttons
+    // are B1 / B2); false: the joystick moves the sight
+    bool aim;
+    int aim_x, aim_y;
 } arc_in;
 
 // The joystick (for the Android pad and the help)
@@ -54,6 +59,7 @@ typedef struct {
     const char *const *sets;        // MAME set names its ROMs are looked for in
     const char *button[4];          // the names of B1..B4 (NULL: not used)
     int joy;                        // ARC_JOY_*
+    bool gun;                       // aimed with the mouse (arc_in.aim): a gun, a yoke
 } arc_info;
 
 extern const arc_info arc_game;
