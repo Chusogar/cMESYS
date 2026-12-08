@@ -34,6 +34,7 @@ typedef struct {
     uint8_t tile_bank[8], sprite_bank[16];
     bool screen_enabled;
     uint8_t tile_banks;
+    bool pages_16a;                 // System 16A's page order (s16_render_tile_pages; Hang-On's: false)
     int bank_size;                              // 0x1000 (16B), 0x400 (System 18)
     int cram_words;                             // where the shadow / highlight bank starts
 } s16video;

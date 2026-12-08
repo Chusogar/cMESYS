@@ -1010,8 +1010,9 @@ static void update_video(void)
         s16_render_tile_pages(v, S.bg_low, S.bg_high, 0, false, 5, 0x1fff, 0x1000, false, true);
         s16_render_tile_pages(v, S.fg_low, S.fg_high, 4, true, 5, 0x1fff, 0x1000, false, true);
         s16_render_text(v, S.text_low, S.text_high, 8, 0xff, 0x800, false);
-        const int sx1 = (0xc8 - (v->char_ram[0x7fd] & 0x1ff)) & 0x3ff, sy1 = v->char_ram[0x793] & 0xff;
-        const int sx2 = (0xc8 - (v->char_ram[0x7fc] & 0x1ff)) & 0x3ff, sy2 = v->char_ram[0x792] & 0xff;
+        // (the vertical scroll 9 bits, as MAME's: Shinobi's goes past 255)
+        const int sx1 = (0xc8 - (v->char_ram[0x7fd] & 0x1ff)) & 0x3ff, sy1 = v->char_ram[0x793] & 0x1ff;
+        const int sx2 = (0xc8 - (v->char_ram[0x7fc] & 0x1ff)) & 0x3ff, sy2 = v->char_ram[0x792] & 0x1ff;
         s16_blit_scrolled(v, f, S.bg_low, sx1, sy1, 1024, 512);
         s16_draw_sprites_16a(v, f, S.sprite_rom, S.sprite_words, S.sprite_banks, 0, 0x400, 0x1000);
         s16_blit_scrolled(v, f, S.bg_high, sx1, sy1, 1024, 512);
@@ -1337,6 +1338,7 @@ bool arc_init(void)
 {
     if (!(S_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
     s16_init(&S.video);
+    S.video.pages_16a = true;               // (16A: MAME's page order)
     S.in0 = S.in1 = S.in2 = 0xffff;
     S.dsw_a = 0xff;
     S.dsw_b = 0xfc;
