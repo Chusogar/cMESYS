@@ -149,6 +149,9 @@ static void sub_nmi(void)
 static uint8_t main_read(void *u, uint16_t a)
 {
     (void)u;
+    if (a >= 0x8000) return D.rom[a - 0x8000];   // (the most read first: the ROM, the RAM)
+    if (a >= 0x4000) return D.rom[0x8000 + (D.rom_bank % 6) * 0x4000 + (a & 0x3fff)];
+    if (a < 0x2000 && (a < PAL_BASE || a >= PAL_BASE + 0x400)) return D.ram[a];
     if (a >= PAL_BASE && a < PAL_BASE + 0x400) return D.pal_ram[a & 0x3ff];
     if (a >= 0x2000 && a <= 0x27ff) {
         if (!SUB_STOPPED) return 0xff;
@@ -355,15 +358,42 @@ static void ym_irq(void *u, bool on) { (void)u; m6809d_set_firq(&D.sound, on ? M
 // the screen is 256 lines from which the picture takes 8-247
 static inline uint16_t *screen_row(int y) { return y >= 8 && y < 8 + H ? arc_fb_row(&D.fb, y - 8) : NULL; }
 
+// A row of a 16x16 tile or sprite (kTileL / kSprL: planes 0-1 in the ROMs'
+// second half, 2-3 in the first, four pixels a byte a plane pair): its 16
+// pens from 8 bytes, as arc_gfx_px gives them one at a time
+static inline void row16(const uint8_t *rom, uint32_t half, int total, int code, int y, uint8_t px[16])
+{
+    const uint8_t *lo = rom + (uint32_t)(code % total) * 64 + y, *hi = lo + half;
+    for (int k = 0; k < 4; k++) {
+        const unsigned l = lo[k * 16], h = hi[k * 16];
+        for (int j = 0; j < 4; j++)
+            px[k * 4 + j] = (uint8_t)(((h >> (4 + j)) & 1) << 3 | ((h >> j) & 1) << 2 | ((l >> (4 + j)) & 1) << 1 | ((l >> j) & 1));
+    }
+}
+
+// A row of an 8x8 character (kCharL: two pixels a byte, planes at bits 6-7, 4-5, 2-3, 0-1)
+static inline void row8(int code, int y, uint8_t px[8])
+{
+    const uint8_t *p = D.chars + (uint32_t)(code % (CHARS_SIZE / 32)) * 32 + y;
+    for (int k = 0; k < 4; k++) {
+        const unsigned b = p[k * 8];
+        for (int j = 0; j < 2; j++)
+            px[k * 2 + j] = (uint8_t)(((b >> (6 + j)) & 1) << 3 | ((b >> (4 + j)) & 1) << 2 | ((b >> (2 + j)) & 1) << 1 | ((b >> j) & 1));
+    }
+}
+
 static void sprite_element(int code, int color, bool fx, bool fy, int px, int py)
 {
+    if (px >= 256 || px + 16 <= 0) return;
     for (int r = 0; r < 16; r++) {
         uint16_t *out = screen_row(py + r);
         if (!out) continue;
+        uint8_t pens[16];
+        row16(D.sprites, SPRITES_SIZE / 2, SPRITES_SIZE / 128, code, fy ? 15 - r : r, pens);
         for (int c = 0; c < 16; c++) {
             const int x = px + c;
             if (x < 0 || x >= 256) continue;
-            const unsigned pen = arc_gfx_px(&kSprL, D.sprites, SPRITES_SIZE, code, fx ? 15 - c : c, fy ? 15 - r : r);
+            const unsigned pen = pens[fx ? 15 - c : c];
             if (pen) out[x] = D.palette[color + pen];
         }
     }
@@ -371,16 +401,21 @@ static void sprite_element(int code, int color, bool fx, bool fy, int px, int py
 
 static void update_video(void)
 {
-    for (int y = 8; y < 8 + H; y++) {   // the background
+    for (int y = 8; y < 8 + H; y++) {   // the background, a tile's span at a time
         uint16_t *out = screen_row(y);
         const int wy = (y + D.scroll_y) & 0x1ff, ty = wy >> 4;
-        for (int x = 0; x < 256; x++) {
+        for (int x = 0; x < 256;) {
             const int wx = (x + D.scroll_x) & 0x1ff, tx = wx >> 4;
             const int pos = (tx & 0x0f) + ((ty & 0x0f) << 4) + ((tx & 0x10) << 4) + ((ty & 0x10) << 5);
             const uint8_t attr = D.ram[0x3000 + pos * 2];
             const int code = D.ram[0x3001 + pos * 2] + ((attr & 7) << 8);
-            const int sx = (attr & 0x40) ? 15 - (wx & 15) : wx & 15, sy = (attr & 0x80) ? 15 - (wy & 15) : wy & 15;
-            out[x] = D.palette[0x100 + (((attr & 0x38) >> 3) << 4) + arc_gfx_px(&kTileL, D.tiles, 0x40000, code, sx, sy)];
+            uint8_t pens[16];
+            row16(D.tiles, 0x20000, 0x800, code, (attr & 0x80) ? 15 - (wy & 15) : wy & 15, pens);
+            const uint16_t *pal = &D.palette[0x100 + (((attr & 0x38) >> 3) << 4)];
+            int n = 16 - (wx & 15);
+            if (n > 256 - x) n = 256 - x;
+            for (int i = 0, sx = wx & 15; i < n; i++, sx++) out[x + i] = pal[pens[(attr & 0x40) ? 15 - sx : sx]];
+            x += n;
         }
     }
     for (int i = 0; i < 0x40; i++) {
@@ -415,13 +450,19 @@ static void update_video(void)
         default: sprite_element(code, color, fx, fy, x, y); break;
         }
     }
-    for (int y = 8; y < 8 + H; y++) {   // the text
+    for (int y = 8; y < 8 + H; y++) {   // the text, a character's row at a time
         uint16_t *out = screen_row(y);
-        for (int x = 0; x < 256; x++) {
+        for (int x = 0; x < 256; x += 8) {
             const int i = (y >> 3) * 32 + (x >> 3);
             const uint8_t attr = D.ram[0x1800 + i * 2];
-            const unsigned pen = arc_gfx_px(&kCharL, D.chars, CHARS_SIZE, D.ram[0x1801 + i * 2] + ((attr & 7) << 8), x & 7, y & 7);
-            if (pen) out[x] = D.palette[(((attr & 0xe0) >> 5) << 4) + pen];
+            const int code = D.ram[0x1801 + i * 2] + ((attr & 7) << 8);
+            const uint8_t *g = D.chars + (uint32_t)(code % (CHARS_SIZE / 32)) * 32 + (y & 7);
+            if (!(g[0] | g[8] | g[16] | g[24])) continue;   // (a clear row)
+            uint8_t pens[8];
+            row8(code, y & 7, pens);
+            const uint16_t *pal = &D.palette[((attr & 0xe0) >> 5) << 4];
+            for (int c = 0; c < 8; c++)
+                if (pens[c]) out[x + c] = pal[pens[c]];
         }
     }
     if (D.flip)
