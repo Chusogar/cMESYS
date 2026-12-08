@@ -25,7 +25,6 @@ jobs:
           echo "cyd=$(printf '%s\n' $games $consoles | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
           big=$(sed -n 's/^ARC_BIG := //p' main/drivers/arcades/arcades.mk)
           arcades=$(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk | tr ' ' '\n' | grep -vxF $(printf -- '-e %s ' $big) | tr '\n' ' ')
-<<<<<<< HEAD
           echo "vga32=$(printf '%s\n' $games $arcades $consoles | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
           # the web: every driver, in 16 parts (one job each)
           web=$(sed -n '/^GAMES   := /,/[^\\]$/p' main/ports/web/Makefile | sed 's/^GAMES   := //; s/\\//; s/\$(CONSOLES)//; s/\$(ARCADES)//; s/\$(DSPC_GAMES)//')
@@ -33,9 +32,6 @@ jobs:
           web="$web $(sed -n 's/^CONSOLES := //p' main/drivers/consoles/consoles.mk)"
           web="$web $(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk)"
           echo "web=$(printf '%s\n' shinobi | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
-=======
-          echo "vga32=$(printf '%s\n' $games $arcades $consoles amiga atarist apple2gs macplus macii specnext samcoupe | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
->>>>>>> shinobi-fix
 
   cyd:
     if: false
