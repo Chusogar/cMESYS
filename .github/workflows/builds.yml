@@ -21,11 +21,11 @@ jobs:
         run: |
           consoles=$(sed -n 's/^CONSOLES := //p' main/drivers/consoles/consoles.mk)
           games=$(sed -n 's/^for g in \(.*\) \$CONSOLES; do$/\1/p' build_all.sh)
-          echo "cyd=$(printf '%s\n' ddragon ddragon2 | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          echo "cyd=$(printf '%s\n' opwolf | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
           big=$(sed -n 's/^ARC_BIG := //p' main/drivers/arcades/arcades.mk)
           arcades=$(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk | tr ' ' '\n' | grep -vxF $(printf -- '-e %s ' $big) | tr '\n' ' ')
           # (this branch: the arcades adapted to the CYD)
-          echo "vga32=$(printf '%s\n' ddragon ddragon2 | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          echo "vga32=$(printf '%s\n' opwolf | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 
   cyd:
     needs: list
