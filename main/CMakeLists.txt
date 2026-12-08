@@ -169,18 +169,19 @@ elseif(GAME IN_LIST PICO_GAMES)
     elseif(GAME STREQUAL "apple2gs")
         set(FRONT ${D}/apple2gs_pico.c)
         set(SRCS ${D}/apple2gs_core.c cpu/w65c816/w65c816.c sound/es5503.c machine/blkfile.c)
-        set(DEFS)
+        set(DEFS A2GS_PICO_BANKS=32)        # (2 MB of fast RAM: the 4 MB PSRAM)
     elseif(GAME STREQUAL "macplus")
         set(FRONT ${D}/macplus_pico.c)
         set(SRCS ${D}/macplus_core.c ${D}/m68k_tables.c ${M68K} machine/via6522.c machine/iwm.c machine/mac_dsk.c
                  machine/mac_rtc.c machine/ncr5380.c machine/mac_dcmp.c machine/blkfile.c)
-        set(DEFS M68K_FLASH_TABLES)
+        set(DEFS M68K_FLASH_TABLES MACPLUS_RAM=0x200000u)   # (2 MB of RAM: the 4 MB PSRAM)
     elseif(GAME STREQUAL "macii")
         # Musashi 4 (the 68020), found by relative path from macii_core.c
         set(FRONT ${D}/macii_pico.c)
         set(SRCS ${D}/macii_core.c cpu/musashi/m68kcpu.c cpu/musashi/m68kops.c cpu/musashi/softfloat/softfloat.c
                  machine/via6522.c machine/iwm.c machine/mac_dsk.c machine/ncr5380.c sound/asc.c machine/blkfile.c)
-        set(DEFS MUSASHI_HEAP_TABLES)   # (its 0.75 MB of opcode tables in the PSRAM)
+        # 2 MB of RAM, 1 MB of VRAM and the opcode tables (only the 68020's cycles) in the 4 MB PSRAM
+        set(DEFS MUSASHI_HEAP_TABLES MUSASHI_CYCLES_ONLY=2 MACII_PICO_MB=2)
     elseif(GAME STREQUAL "specnext")
         set(FRONT ${D}/specnext_pico.c)
         set(SRCS ${D}/specnext_core.c cpu/z80dsp/z80dsp.c sound/ay8910.c machine/sdcard_spi.c machine/zxn_dma.c

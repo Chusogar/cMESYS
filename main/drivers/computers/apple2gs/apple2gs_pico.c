@@ -19,6 +19,10 @@
 #include "../common/comp_pico.h"
 #include "../common/adb_hid.h"
 
+#ifndef A2GS_PICO_BANKS
+#define A2GS_PICO_BANKS 64                  // 4 MB of fast RAM (the TTGO VGA32: 32, 2 MB)
+#endif
+
 static apple2gs *cpu_m;
 static bool held_prev[128];
 static int units;                           // disks in
@@ -121,7 +125,7 @@ static void game(void)
 int main(void)
 {
     pico_port_early();                         // (the PSRAM: the RAM goes there)
-    cpu_m = apple2gs_create(64, A2GS_AUDIO_RATE);
+    cpu_m = apple2gs_create(A2GS_PICO_BANKS, A2GS_AUDIO_RATE);
     if (!apple2gs_rom_load()) pico_port_rom_error();
     if (!cpu_m || !a2gs_rom_fc || !a2gs_rom_fe || !a2gs_rom_chr) {
         printf(cpu_m ? "no Apple IIGS ROMs\n" : "out of memory (4 MB of PSRAM)\n");
