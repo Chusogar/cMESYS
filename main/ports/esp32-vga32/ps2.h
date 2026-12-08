@@ -15,6 +15,12 @@ bool ps2_mouse_touch(int *x, int *y);   // framebuffer coordinates
 // 2 middle); false: no mouse
 bool ps2_mouse_state(int *x, int *y, unsigned *buttons);
 bool ps2_boot_held(void);
+// The keyboard as USB HID usages (0x04 = A ..., modifiers 0xE0-0xE7): held,
+// and the next pressed (-1: none). The mouse's motion since the last call
+// (down: positive) and its buttons.
+bool ps2_key(int usage);
+int ps2_next_press(void);
+uint32_t ps2_mouse_motion(int *dx, int *dy);
 int ps2_menu_char(void);                // a typed character, or -1
 void ps2_flush_keys(void);
 void vga32_pointer(bool show, int x, int y);     // (vga32.c)
