@@ -437,7 +437,7 @@ int arc_run_frame(const int16_t **audio)
     P.naudio = 0;
     for (int line = 0; line < LINES; line++) {
         if (line == 240) {                              // the top monitor's VBLANK
-            render();
+            arc_draw_begin(), render(), arc_draw_end();
             if (P.nmi_mask) zd_set_nmi(&P.cpu, ZD_ASSERT);
             if (!P.sound_reset) m65xx_set_nmi(&P.snd, M65_PULSE);
         }

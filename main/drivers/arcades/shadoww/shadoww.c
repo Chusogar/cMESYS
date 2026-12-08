@@ -379,7 +379,7 @@ int arc_run_frame(const int16_t **audio)
     S.naudio = 0;
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 240) {
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
             m68kd_set_irq(&cpu, 5, M68_HOLD);
         }
         m68kd_run(&cpu, mc);

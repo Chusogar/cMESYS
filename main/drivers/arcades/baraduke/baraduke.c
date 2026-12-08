@@ -448,7 +448,7 @@ int arc_run_frame(const int16_t **audio)
     B.naudio = 0;
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 240) {
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
             m6809d_set_irq(&B.cpu, M6809D_ASSERT);
             hd63701_set_irq(&B.mcu, HD_HOLD);
             if (B.copy_sprites) {

@@ -5,6 +5,13 @@
 // a wider one, every other column. The ROMs come from the microSD
 // (roms/<set>/ or <set>.zip) when they are not built in.
 //
+// RP2350: core 0 writes each picture whole into the port's back picture
+// right after its frame (pico_port_fb_row), and the two swap at the top of
+// the screen. The games draw their pictures in place (layers, sprites over
+// them, mid-frame): read from core 1 while core 0 runs the next frame they
+// would show half drawn (sprites flickering), and Operation Wolf's log of
+// its video RAM would be swapped under the 68000.
+//
 // Keys: 5 / 6 coin, 1 / 2 start, cursors, Z / X / C (or Ctrl / Alt) buttons,
 // F3 reset, F2 what the emulation costs; a USB gamepad as its SP_* bits.
 #include <stdio.h>
@@ -85,6 +92,10 @@ static void game(void)
         const uint64_t t0 = pico_port_us();
         const int n = arc_run_frame(&audio);
         stats(pico_port_us() - t0);
+#if PICO_RP2350
+        pico_port_fb_begin();               // (the last picture shown: its buffer is free)
+        for (int y = 0; y < PICO_H; y += 8) render(NULL, y, 8, pico_port_fb_row(y));
+#endif
         if (arc_game.audio_rate) pico_port_audio(audio, n);
         pico_port_frame_done();
     }
@@ -94,7 +105,11 @@ int main(void)
 {
     pico_port_early();                      // (the PSRAM heap for the ROMs)
     if (!arc_init()) pico_port_rom_error();
+#if PICO_RP2350
+    pico_port_cfg cfg = { arc_game.title, NULL, NULL, arc_game.audio_rate, arc_game.fps, false };   // (core 0 draws)
+#else
     pico_port_cfg cfg = { arc_game.title, render, NULL, arc_game.audio_rate, arc_game.fps, false };
+#endif
     pico_port_open(&cfg);
     ready = true;
     pico_port_run(game);

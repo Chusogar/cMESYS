@@ -873,6 +873,14 @@ void pico_port_audio(const int16_t *s, int n)
 // A game with no render callback writes its rows here itself, as it makes
 // them (no picture of its own to keep: the MSX2 needs that RAM)
 uint16_t *pico_port_fb_row(int y) { return (fb_back ? fb_back : (uint16_t *)fb_front) + y * PICO_W; }
+
+void pico_port_fb_begin(void)
+{
+    while (fb_back && fb_ready) {           // (until the top of the screen: under 17 ms)
+        tuh_task();
+        sleep_us(100);
+    }
+}
 #endif
 
 uint64_t pico_port_us(void) { return time_us_64(); }

@@ -321,7 +321,7 @@ int arc_run_frame(const int16_t **audio)
         if (line >= 16 && line <= 224 && line % 16 == 0) m6809d_set_firq(&C.main, M6809D_ASSERT);
         if (line == 248) {
             m6809d_set_nmi(&C.main, M6809D_ASSERT);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
             C.in0 |= 1;
         }
         for (int s = 0; s < CPU_SYNC; s++) {

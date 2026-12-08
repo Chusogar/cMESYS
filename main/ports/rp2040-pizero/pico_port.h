@@ -73,9 +73,12 @@ uint32_t pico_port_pad(void);               // the same from the gamepads only (
 // A USB mouse (boot protocol): the motion since the last call and the
 // buttons held (bit 0 left, bit 1 right, bit 2 middle)
 uint32_t pico_port_mouse(int *dx, int *dy);
-#ifdef PIZERO_FB
+#if defined(PIZERO_FB) || (defined(PICO_RP2350) && PICO_RP2350)
 // RP2350 with render == NULL: row y of the picture, for the game to write
 uint16_t *pico_port_fb_row(int y);
+// Before writing a new picture there: waits while the last one is still to
+// be shown (the two pictures swap at the top of the screen)
+void pico_port_fb_begin(void);
 #endif
 // Keyboard state by HID usage (0x04 = A ... see the USB HID usage tables),
 // modifiers as 0xE0-0xE7, and the next usage pressed (-1: none).

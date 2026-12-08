@@ -290,7 +290,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 240) {
             if (K.irq_enable) m6809d_set_irq(&K.main, M6809D_ASSERT);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         m6809d_run(&K.main, main_cycles);
         zd_run(&K.sound, sound_cycles_);

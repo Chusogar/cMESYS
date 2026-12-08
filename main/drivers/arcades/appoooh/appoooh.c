@@ -351,7 +351,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 240) {
             if (A.nmi_vblank) zd_set_nmi(&A.cpu, ZD_PULSE);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         zd_run(&A.cpu, slice);
         cycles(slice);

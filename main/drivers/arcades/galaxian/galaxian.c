@@ -643,7 +643,7 @@ int arc_run_frame(const int16_t **audio)
         zd_run(&G.cpu, line_cycles);
         if (line == 248) zd_set_nmi(&G.cpu, ZD_CLEAR);
     }
-    update_video();
+    arc_draw_begin(), update_video(), arc_draw_end();
     if (audio) *audio = G.audio;
     return G.naudio;
 }

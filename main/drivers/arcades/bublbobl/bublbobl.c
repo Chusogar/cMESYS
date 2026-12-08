@@ -408,7 +408,7 @@ int arc_run_frame(const int16_t **audio)
         if (line == 240) {
             if (!B.sub_reset) zd_set_irq(&B.sub, ZD_HOLD, 0xff);
             if (!B.mcu_held) hd63701_set_irq(&B.mcu, HD_HOLD);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         run_part(&B.main, main_c, &B.frame_main);
         if (!B.sub_reset) run_part(&B.sub, main_c, &B.frame_sub);

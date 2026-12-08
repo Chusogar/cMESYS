@@ -224,7 +224,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 240) {
             m6809d_set_irq(&S.cpu, M6809D_HOLD);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         } else if (S.nmi_enable && (line & 0x1f) == 0) m6809d_set_nmi(&S.cpu, M6809D_PULSE);
         m6809d_run(&S.cpu, per_line);
     }

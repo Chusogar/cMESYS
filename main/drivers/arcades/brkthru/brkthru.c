@@ -362,7 +362,7 @@ int arc_run_frame(const int16_t **audio)
         if (line == 0) B.in1 |= 0x80;
         if (line == 248) {
             if (B.nmi_enabled) m6809d_set_nmi(&B.main, M6809D_PULSE);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
             B.in1 &= 0x7f;              // VBLANK
         }
         B.main_debt += mc;
