@@ -13,6 +13,9 @@
 # reads from its roms folder (Android/data/<app>/files/roms/<game>/, the
 # MAME .zip or the files), where it also imports them from its dialog.
 set -euo pipefail
+# PLAY=1: an Android App Bundle for Google Play (dist/play/arcade.aab, tools/aab.sh)
+# instead of the APK; never with ROMs inside (Play: no copyrighted ROMs)
+if [ "${PLAY:-}" = 1 ]; then ROMS=external; fi
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 HERE="$ROOT/main/ports/android"
@@ -164,13 +167,25 @@ done
 rm -rf "$OUT/assets"
 mkdir -p "$OUT/assets"
 cp -r "$HERE/arcade/assets/." "$OUT/assets/"
-aapt package -f -m -J "$OUT/gen" -M "$HERE/arcade/AndroidManifest.xml" -S "$HERE/arcade/res" -S "$HERE/app/res" \
-    --auto-add-overlay --custom-package com.chusogar.cmesys.app -I "$JAR" \
-    -A "$OUT/assets" --min-sdk-version 21 --target-sdk-version 33 -F "$OUT/apk/base.apk"
+if [ "${PLAY:-}" = 1 ]; then
+    . "$HERE/tools/aab.sh"
+    aab_link "$HERE/arcade/AndroidManifest.xml" "$OUT" "$OUT/assets" "$HERE/app/res" "$HERE/arcade/res"
+else
+    aapt package -f -m -J "$OUT/gen" -M "$HERE/arcade/AndroidManifest.xml" -S "$HERE/arcade/res" -S "$HERE/app/res" \
+        --auto-add-overlay --custom-package com.chusogar.cmesys.app -I "$JAR" \
+        -A "$OUT/assets" --min-sdk-version 21 --target-sdk-version 35 -F "$OUT/apk/base.apk"
+fi
 javac -nowarn -Xlint:-options --release 8 -encoding UTF-8 -classpath "$JAR" -d "$OUT/classes" \
     $(find "$HERE/arcade/src" "$OUT/gen" -name '*.java') \
-    "$HERE/app/src/com/chusogar/cmesys/app/SoftMenu.java" "$HERE/app/src/com/chusogar/cmesys/app/HelpActivity.java"
+    "$HERE/app/src/com/chusogar/cmesys/app/SoftMenu.java" "$HERE/app/src/com/chusogar/cmesys/app/HelpActivity.java" \
+    "$HERE/app/src/com/chusogar/cmesys/app/EdgeInsets.java"
 "$DX" --dex --min-sdk-version=21 --output="$OUT/apk/classes.dex" "$OUT/classes"
+
+if [ "${PLAY:-}" = 1 ]; then
+    mkdir -p "$ROOT/dist/play"
+    aab_bundle "$OUT" "$OUT/apk/classes.dex" "$ROOT/dist/play/arcade.aab"
+    exit 0
+fi
 
 # --- 3. the APK -------------------------------------------------------------------------------
 cp "$OUT/apk/base.apk" "$OUT/apk/unsigned.apk"

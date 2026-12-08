@@ -22,6 +22,9 @@
 # build/android/debug.keystore, made on the first run; keep it to install
 # updates over an installed copy).
 set -euo pipefail
+# PLAY=1: an Android App Bundle for Google Play (dist/<machine>.aab, tools/aab.sh)
+# instead of the APK; never with ROMs inside (Play: no copyrighted ROMs)
+if [ "${PLAY:-}" = 1 ]; then ROMS=external; fi
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 HERE="$ROOT/main/ports/android"
@@ -187,12 +190,21 @@ build() {
     printf 'package com.chusogar.cmesys.app;\n\n/** Written by build_apk.sh: the machine of this APK. */\nfinal class MachineId {\n    static final String ID = "%s";\n\n    private MachineId() {}\n}\n' \
         "$mach" > "$OUT/src/com/chusogar/cmesys/app/MachineId.java"
     python3 "$HERE/tools/console_info.py" "$MD/console.txt" > "$OUT/src/com/chusogar/cmesys/app/ConsoleInfo.java"
-    aapt package -f -m -J "$OUT/gen" -M "$OUT/AndroidManifest.xml" -S "$MD/res" -S "$HERE/app/res" \
-        --auto-add-overlay --custom-package com.chusogar.cmesys.app -I "$JAR" \
-        -A "$OUT/assets" --min-sdk-version 21 --target-sdk-version 33 -F "$OUT/apk/base.apk"
+    if [ "${PLAY:-}" = 1 ]; then
+        aab_link "$OUT/AndroidManifest.xml" "$OUT" "$OUT/assets" "$HERE/app/res" "$MD/res"
+    else
+        aapt package -f -m -J "$OUT/gen" -M "$OUT/AndroidManifest.xml" -S "$MD/res" -S "$HERE/app/res" \
+            --auto-add-overlay --custom-package com.chusogar.cmesys.app -I "$JAR" \
+            -A "$OUT/assets" --min-sdk-version 21 --target-sdk-version 35 -F "$OUT/apk/base.apk"
+    fi
     javac -nowarn -Xlint:-options --release 8 -encoding UTF-8 -classpath "$JAR" -d "$OUT/classes" \
         $(find "$HERE/app/src" "$OUT/src" "$OUT/gen" -name '*.java')
     "$DX" --dex --min-sdk-version=21 --output="$OUT/apk/classes.dex" "$OUT/classes"
+
+    if [ "${PLAY:-}" = 1 ]; then
+        aab_bundle "$OUT" "$OUT/apk/classes.dex" "$ROOT/dist/play/${mach}.aab"
+        return
+    fi
 
     # --- 4. the APK ---------------------------------------------------------------------
     cp "$OUT/apk/base.apk" "$OUT/apk/unsigned.apk"
@@ -205,6 +217,10 @@ build() {
     echo "$APK ($(stat -c %s "$APK") bytes)"
 }
 
+if [ "${PLAY:-}" = 1 ]; then
+    mkdir -p "$ROOT/dist/play"
+    . "$HERE/tools/aab.sh"
+fi
 for mach in $MACHINES; do
     build "$mach"
 done

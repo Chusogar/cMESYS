@@ -27,6 +27,7 @@ public final class SettingsActivity extends PreferenceActivity {
         super.onCreate(state);
         addPreferencesFromResource(R.xml.machine);
         addPreferencesFromResource(R.xml.preferences);
+        EdgeInsets.apply(this);              // (Android 15: edge to edge)
         updateRomSummary();
     }
 
