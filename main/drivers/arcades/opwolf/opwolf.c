@@ -899,11 +899,8 @@ int arc_run_frame(const int16_t **audio)
 {
     const int mc = (int)(MAIN_CLOCK / FPS / SCANLINES + 0.5), sc = (int)(SOUND_CLOCK / FPS / SCANLINES + 0.5);
     O.naudio = 0;
-#if ARC_SMALL
-    arc_draw_begin();                   // (the last picture's log done with: not while it is read)
-    log_restart(false);
-    arc_draw_end();
-#endif
+// (the log goes on until the next picture's line 248: the last picture may
+// still be read, on another core, while this frame runs)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 248) {
             arc_draw_begin(), update_video(), arc_draw_end();
