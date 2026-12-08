@@ -1,0 +1,6 @@
+# Hot code in IRAM on the TTGO VGA32 (out of the flash cache): Musashi's loop and the VIA
+[mapping:macii_hot]
+archive: libmain.a
+entries:
+    m68kcpu (noflash)
+    via6522 (noflash)

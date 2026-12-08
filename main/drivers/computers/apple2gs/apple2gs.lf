@@ -1,0 +1,6 @@
+# Hot code in IRAM on the TTGO VGA32 (out of the flash cache): the 65C816 and the Ensoniq
+[mapping:apple2gs_hot]
+archive: libmain.a
+entries:
+    w65c816 (noflash)
+    es5503 (noflash)

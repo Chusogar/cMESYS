@@ -1,0 +1,7 @@
+# Hot code in IRAM on the TTGO VGA32 (out of the flash cache): the Z80, the SAM, the SAA 1099
+[mapping:samcoupe_hot]
+archive: libmain.a
+entries:
+    z80dsp (noflash)
+    samcoupe_core (noflash)
+    saa1099 (noflash)
