@@ -34395,6 +34395,13 @@ static void m68k_op_unpk_16_mm(void)
 
 #define NUM_CPU_TYPES 5
 
+#if defined(MUSASHI_HEAP_TABLES) && defined(MUSASHI_CYCLES_ONLY)
+#define CYC_K0 MUSASHI_CYCLES_ONLY
+#define CYC_K1 MUSASHI_CYCLES_ONLY
+#else
+#define CYC_K0 0
+#define CYC_K1 (NUM_CPU_TYPES - 1)
+#endif
 #ifdef MUSASHI_HEAP_TABLES
 /* cMESYS boards: the tables in the heap (the RP2350's PSRAM), not in the SRAM */
 #include <stdlib.h>
@@ -36405,8 +36412,11 @@ void m68ki_build_opcode_table(void)
 #ifdef MUSASHI_HEAP_TABLES
 	if(!m68ki_instruction_jump_table)
 		m68ki_instruction_jump_table = malloc(0x10000 * sizeof *m68ki_instruction_jump_table);
-	if(!m68ki_cycles)
-		m68ki_cycles = malloc(NUM_CPU_TYPES * sizeof *m68ki_cycles);
+	if(!m68ki_cycles) {
+		/* (MUSASHI_CYCLES_ONLY=k: the cycles of CPU type k only, the others never read) */
+		unsigned char (*c)[0x10000] = malloc((CYC_K1 - CYC_K0 + 1) * sizeof *m68ki_cycles);
+		m68ki_cycles = c ? c - CYC_K0 : NULL;
+	}
 	if(!m68ki_instruction_jump_table || !m68ki_cycles)
 		return;
 #endif
@@ -36414,7 +36424,7 @@ void m68ki_build_opcode_table(void)
 	{
 		/* default to illegal */
 		m68ki_instruction_jump_table[i] = m68k_op_illegal;
-		for(k=0;k<NUM_CPU_TYPES;k++)
+		for(k=CYC_K0;k<=CYC_K1;k++)
 			m68ki_cycles[k][i] = 0;
 	}
 
@@ -36426,7 +36436,7 @@ void m68ki_build_opcode_table(void)
 			if((i & ostruct->mask) == ostruct->match)
 			{
 				m68ki_instruction_jump_table[i] = ostruct->opcode_handler;
-				for(k=0;k<NUM_CPU_TYPES;k++)
+				for(k=CYC_K0;k<=CYC_K1;k++)
 					m68ki_cycles[k][i] = ostruct->cycles[k];
 			}
 		}
@@ -36437,7 +36447,7 @@ void m68ki_build_opcode_table(void)
 		for(i = 0;i <= 0xff;i++)
 		{
 			m68ki_instruction_jump_table[ostruct->match | i] = ostruct->opcode_handler;
-			for(k=0;k<NUM_CPU_TYPES;k++)
+			for(k=CYC_K0;k<=CYC_K1;k++)
 				m68ki_cycles[k][ostruct->match | i] = ostruct->cycles[k];
 		}
 		ostruct++;
@@ -36450,7 +36460,7 @@ void m68ki_build_opcode_table(void)
 			{
 				instr = ostruct->match | (i << 9) | j;
 				m68ki_instruction_jump_table[instr] = ostruct->opcode_handler;
-				for(k=0;k<NUM_CPU_TYPES;k++)
+				for(k=CYC_K0;k<=CYC_K1;k++)
 					m68ki_cycles[k][instr] = ostruct->cycles[k];
 /* SBF: don't add it here or the costs are added twice!
 				// For all shift operations with known shift distance (encoded in instruction word)
@@ -36474,7 +36484,7 @@ void m68ki_build_opcode_table(void)
 		for(i = 0;i <= 0x0f;i++)
 		{
 			m68ki_instruction_jump_table[ostruct->match | i] = ostruct->opcode_handler;
-			for(k=0;k<NUM_CPU_TYPES;k++)
+			for(k=CYC_K0;k<=CYC_K1;k++)
 				m68ki_cycles[k][ostruct->match | i] = ostruct->cycles[k];
 		}
 		ostruct++;
@@ -36484,7 +36494,7 @@ void m68ki_build_opcode_table(void)
 		for(i = 0;i <= 0x07;i++)
 		{
 			m68ki_instruction_jump_table[ostruct->match | (i << 9)] = ostruct->opcode_handler;
-			for(k=0;k<NUM_CPU_TYPES;k++)
+			for(k=CYC_K0;k<=CYC_K1;k++)
 				m68ki_cycles[k][ostruct->match | (i << 9)] = ostruct->cycles[k];
 		}
 		ostruct++;
@@ -36494,7 +36504,7 @@ void m68ki_build_opcode_table(void)
 		for(i = 0;i <= 0x07;i++)
 		{
 			m68ki_instruction_jump_table[ostruct->match | i] = ostruct->opcode_handler;
-			for(k=0;k<NUM_CPU_TYPES;k++)
+			for(k=CYC_K0;k<=CYC_K1;k++)
 				m68ki_cycles[k][ostruct->match | i] = ostruct->cycles[k];
 		}
 		ostruct++;
@@ -36502,7 +36512,7 @@ void m68ki_build_opcode_table(void)
 	while(ostruct->mask == 0xffff)
 	{
 		m68ki_instruction_jump_table[ostruct->match] = ostruct->opcode_handler;
-		for(k=0;k<NUM_CPU_TYPES;k++)
+		for(k=CYC_K0;k<=CYC_K1;k++)
 			m68ki_cycles[k][ostruct->match] = ostruct->cycles[k];
 		ostruct++;
 	}

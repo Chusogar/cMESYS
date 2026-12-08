@@ -19,6 +19,10 @@
 #include "../common/comp_pico.h"
 #include "../common/adb_hid.h"
 
+#ifndef MACII_PICO_MB
+#define MACII_PICO_MB 4                     // MB of RAM (the TTGO VGA32: 2, next to the VRAM in its 4 MB PSRAM)
+#endif
+
 static bool held_prev[128];
 static const uint8_t kFkeys[10] = { ADBK_F1, ADBK_F2, ADBK_F3, ADBK_F4, ADBK_F5, ADBK_F6, ADBK_F7, ADBK_F8,
                                     ADBK_F9, ADBK_F10 };
@@ -123,8 +127,8 @@ int main(void)
 {
     pico_port_early();                         // (the PSRAM: the RAM goes there)
     if (!macii_rom_load()) pico_port_rom_error();
-    if (!macii_rom || !macii_rom_card || !macii_init(macii_rom, macii_rom_card, 4)) {
-        printf(macii_rom ? "out of memory (5 MB of PSRAM)\n" : "no Macintosh II ROMs\n");
+    if (!macii_rom || !macii_rom_card || !macii_init(macii_rom, macii_rom_card, MACII_PICO_MB)) {
+        printf(macii_rom ? "out of memory (%d MB of RAM, 1 MB of VRAM)\n" : "no Macintosh II ROMs\n", MACII_PICO_MB);
         for (;;) {}
     }
     pico_port_cfg cfg = { "Macintosh II", render, NULL, MACII_AUDIO_RATE, MACII_FPS, true };

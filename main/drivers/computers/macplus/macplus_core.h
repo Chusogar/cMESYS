@@ -25,7 +25,9 @@
 #define MACPLUS_CLOCK 7833600
 #define MACPLUS_FPS ((double)MACPLUS_CLOCK / (370.0 * 352.0))
 #define MACPLUS_AUDIO_RATE 22254        // a sample a line
-#define MACPLUS_RAM 0x400000u
+#ifndef MACPLUS_RAM
+#define MACPLUS_RAM 0x400000u           // (a power of two: 0x200000 on the TTGO VGA32, its 4 MB PSRAM)
+#endif
 
 #define MACPLUS_MEDIA_EXTS { ".dsk", ".img", ".image", ".dc42", ".hda", ".hd", ".vhd", NULL }
 #define MACPLUS_MEDIA_LABEL "DSK IMG DC42 HDA"
