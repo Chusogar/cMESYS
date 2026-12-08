@@ -8,6 +8,7 @@
 // on the screen; the left button held is a touch there.
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 
 void ps2_start(void);
 bool ps2_mouse_touch(int *x, int *y);   // framebuffer coordinates
