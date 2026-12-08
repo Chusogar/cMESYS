@@ -508,6 +508,8 @@ La [TTGO VGA32](https://github.com/LilyGO/FabGL) v1.4 (ESP32-WROVER con 4 MB de 
 | microSD | MISO 2, MOSI 12, CLK 14, CS 13 |
 | PSRAM | las reservas grandes (RAM de las máquinas, ROMs leídas de la microSD) |
 
+Los ordenadores de megas (Amiga 500, Atari ST, Apple IIGS, Macintosh Plus y II, Spectrum Next y SAM Coupé) son solo de la VGA32 entre las ESP32: usan sus frontends de la RP2350 (`<máquina>_pico.c`) sin cambios sobre `ports/esp32-vga32/pico_vga32.c`, que hace de `pico_port.h` (la emulación en el núcleo 1, la imagen a bandas en el núcleo 0, el teclado PS/2 como usos HID y el ratón por su movimiento). Su RAM y sus discos van en la PSRAM de 4 MB, así que el Mac Plus y el Mac II llevan 2 MB de RAM y el IIGS 2 MB de RAM rápida; las teclas son las de la RP2350 (F9 / F11 el menú de medios, F12 TURBO).
+
 ```sh
 ./build_vga32.sh                   # todas: dist/<máquina>_vga32_full.bin (en 0x0) y _app_0x10000.bin
 ./build_vga32.sh starwars c64      # algunas
