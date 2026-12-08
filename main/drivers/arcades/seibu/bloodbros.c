@@ -322,7 +322,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 240) {
             m68kd_set_irq(&cpu, IRQ_LEVEL, M68_HOLD);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         C.main_debt += mc;
         C.main_debt -= m68kd_run(&cpu, (int)C.main_debt);

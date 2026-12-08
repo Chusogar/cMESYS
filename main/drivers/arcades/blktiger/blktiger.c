@@ -352,7 +352,7 @@ int arc_run_frame(const int16_t **audio)
         if (line == 246) {
             zd_set_irq(&B.main, ZD_HOLD, 0xff);
             memcpy(B.sprite_buf, B.wram + 0x1e00, 0x200);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         for (int s = 0; s < SLICES; s++) {
             B.main_debt += main_cycles;

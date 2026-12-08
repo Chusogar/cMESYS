@@ -876,7 +876,7 @@ int arc_run_frame(const int16_t **audio)
         if (line == 0) {
             zd_set_irq(&N.main, ZD_HOLD, 0xff);
             zd_set_irq(&N.sub, ZD_HOLD, 0xff);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         for (int s = 0; s < CPU_SYNC; s++) {
             zd_run(&N.main, ms);

@@ -462,7 +462,7 @@ int arc_run_frame(const int16_t **audio)
     B.naudio = 0;
     for (int line = 0; line < SCANLINES; ++line) {
         if (line == 240) {
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
 #if CALORIE
             zd_set_irq(&B.main, ZD_HOLD, 0xff);
             zd_set_irq(&B.sound, ZD_HOLD, 0xff);

@@ -133,6 +133,8 @@ int arc_combine(const double *w, int n, unsigned bits)
 // ---------------------------------------------------------------------------
 // Blobs (arc.h)
 
+volatile bool arc_drawing;
+volatile uint32_t arc_draw_seq;
 const uint16_t *(*arc_frame_row_hook)(int y);
 
 static uint32_t fnv(uint32_t h, const void *p, size_t n)

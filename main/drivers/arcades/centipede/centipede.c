@@ -299,7 +299,7 @@ int arc_run_frame(const int16_t **audio)
         case 16: case 80: case 144: case 208: m65xx_set_irq(&C.cpu, M65_CLEAR); break;
         case 48: case 112: case 176: m65xx_set_irq(&C.cpu, M65_ASSERT); break;
         case 240:
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
             m65xx_set_irq(&C.cpu, M65_ASSERT);
             C.dsw_c |= 0x40;
             break;
