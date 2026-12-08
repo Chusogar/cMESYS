@@ -192,7 +192,7 @@ elseif(GAME IN_LIST PICO_GAMES)
                  machine/sam_tape.c)
         set(DEFS)
     endif()
-    set_source_files_properties(${FRONT} PROPERTIES COMPILE_DEFINITIONS main=pico_main)
+    set(PICO_FRONT ${FRONT})            # (its main(): pico_main, below)
     list(PREPEND SRCS ${FRONT} ${D}/rom_data.c ${QL_DIR}/ql_sd_esp.c)
     list(APPEND PORT ports/esp32-vga32/pico_vga32.c)
     list(APPEND PORT_INC ports/rp2040-pizero)
@@ -279,6 +279,9 @@ target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -Wno-unused-variable -Wno-ma
 # The CPU cores' big switches as jump tables (IDF builds with -fno-jump-tables:
 # a binary tree of compares per opcode otherwise). Only for sources whose
 # .lf mapping is noflash, so the tables are in DRAM like the code is in IRAM.
+if(PICO_FRONT)
+    set_source_files_properties(${PICO_FRONT} PROPERTIES COMPILE_DEFINITIONS main=pico_main)
+endif()
 if(HOT_SRCS)
     set_source_files_properties(${HOT_SRCS} PROPERTIES COMPILE_OPTIONS "-fjump-tables;-ftree-switch-conversion")
 endif()
