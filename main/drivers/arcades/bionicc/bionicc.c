@@ -419,7 +419,7 @@ int arc_run_frame(const int16_t **audio)
         if (line == 128) m68kd_set_irq(&cpu, 4, M68_HOLD);   // inputs
         if (line == 240) {                                                  // vblank
             m68kd_set_irq(&cpu, 2, M68_HOLD);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         for (int s = 0; s < SLICES; s++) {
             G.main_debt += main_cycles;

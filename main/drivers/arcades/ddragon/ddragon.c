@@ -559,7 +559,7 @@ int arc_run_frame(const int16_t **audio)
         if (line == 248) {
             D.in2 |= 0x08;
             m6809d_set_nmi(&D.main, M6809D_ASSERT);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         if (line == 264) m6809d_set_firq(&D.main, M6809D_ASSERT);
         for (int s = 0; s < CPU_SYNC; s++) {

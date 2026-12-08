@@ -555,7 +555,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 0) {
             ctc_pulse(2);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
             ctc_pulse(3);
         } else if (line == 240) ctc_pulse(2);
         for (int left = ml; left > 0;) {

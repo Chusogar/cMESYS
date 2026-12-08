@@ -760,7 +760,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 248) {
             m68kd_set_irq(&cpu, IRQ_LEVEL, M68_ASSERT);
-            render_frame();
+            arc_draw_begin(), render_frame(), arc_draw_end();
         }
         m68kd_run(&cpu, mc);
         zd_run(&A.sound, mc / 2);

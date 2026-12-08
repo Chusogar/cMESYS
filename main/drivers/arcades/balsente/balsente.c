@@ -968,9 +968,9 @@ int arc_run_frame(const int16_t **audio)
         if (irq) m6809d_set_irq(&B.main, M6809D_CLEAR);
         if (am > 0) run_main(am);
         if (as > 0) advance_counters(zd_run(&B.snd, as));
-        if (line == VBSTART) render_frame();
+        if (line == VBSTART) arc_draw_begin(), render_frame(), arc_draw_end();
     }
-    if (!B.vblank) render_frame();
+    if (!B.vblank) arc_draw_begin(), render_frame(), arc_draw_end();
     if (audio) *audio = B.audio;
     return B.naudio;
 }

@@ -397,7 +397,7 @@ int arc_run_frame(const int16_t **audio)
         A.leftover -= run;
         if (run > 0) m65xx_run(&A.cpu, run);
     }
-    update_video();
+    arc_draw_begin(), update_video(), arc_draw_end();
     if (audio) *audio = A.audio;
     return A.naudio;
 }

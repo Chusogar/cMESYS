@@ -616,7 +616,7 @@ int arc_run_frame(const int16_t **audio)
             zd_set_irq(&S.main, ZD_HOLD, 0xff);
             S.bg_xscroll = (int)(uint16_t)(S.bg_ram[0xffc] | (S.bg_ram[0xffd] << 8)) / 2 + 14;
             S.bg_yscroll = S.bg_ram[0xfbd];
-            render_frame();
+            arc_draw_begin(), render_frame(), arc_draw_end();
         }
         if (++S.sound_irq_accum >= 64) {    // the sound IRQ every 64 lines
             S.sound_irq_accum = 0;

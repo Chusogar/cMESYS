@@ -250,7 +250,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 224) {
             zd_set_irq(&D.cpu, ZD_HOLD, 0xff);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         zd_run(&D.cpu, per_line);
     }

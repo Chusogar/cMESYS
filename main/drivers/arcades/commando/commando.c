@@ -271,7 +271,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 246) {
             zd_set_irq(&C.main, ZD_HOLD, 0xd7);
-            render_frame();
+            arc_draw_begin(), render_frame(), arc_draw_end();
         }
         zd_run(&C.main, C.per_line);
         if (!C.sound_reset_held) zd_run(&C.sound, C.per_line);

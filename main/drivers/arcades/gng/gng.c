@@ -266,7 +266,7 @@ int arc_run_frame(const int16_t **audio)
     const double main_c = (double)MAIN_CLOCK / FPS / SCANLINES, snd_c = (double)SOUND_CLOCK / FPS / SCANLINES;
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 246) {
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
             m6809d_set_irq(&G.main, M6809D_HOLD);
         }
         m6809d_run(&G.main, (int)(main_c + G.frame_main));

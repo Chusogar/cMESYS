@@ -393,7 +393,7 @@ int arc_run_frame(const int16_t **audio)
             zd_set_irq(&T.main, ZD_HOLD, 0xff);
             if (!T.sub_reset) zd_set_irq(&T.sub, ZD_HOLD, 0xff);
             zd_set_irq(&T.sound, ZD_HOLD, 0xff);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
     }
     if (audio) *audio = T.audio;

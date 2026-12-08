@@ -648,7 +648,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 256) {
             zd_set_irq(&M.main, ZD_HOLD, 0xff);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         zd_run(&M.main, mc);
         hd63701_run(&M.sound, sc);
