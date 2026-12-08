@@ -84,45 +84,54 @@ static struct state {
 } *O_;
 #define O (*O_)
 
-// ARC_SMALL: no whole picture; it is drawn a band at a time after the frame,
+// ARC_SMALL: no whole picture; it is drawn a band at a time after the frame
+// (by the frontend, perhaps on the other core while the next frame runs),
 // from the video RAM as of line 248: the words the 68000 changes after that
-// line are logged (the first change of each, its old value) and swapped back
-// while the bands are drawn. (Past LOG_N changes, the frame's end is drawn.)
+// line are logged (the first change of each, its old value), and the picture
+// reads those old values (VR) without touching the 68000's RAM. (Past LOG_N
+// changes, the later ones show as they are.)
 #if ARC_SMALL
-#define LOG_N 2048
+#define LOG_N 1024                      // (192 at most seen)
+#define LOG_HASH 2048
 static struct vlog {
     uint16_t at[LOG_N], val[LOG_N];
+    uint16_t hash[LOG_HASH];            // an address's entry + 1 (0: none)
     uint8_t seen[0x8000 / 8];
     int n;
-    bool on, swapped;
+    bool on;
 } *L_;
+static inline unsigned log_slot(uint32_t i) { return (i * 40503u >> 4) & (LOG_HASH - 1); }
 static inline void log_w(uint32_t i)
 {
     if (!L_->on || (L_->seen[i >> 3] & (1u << (i & 7)))) return;
     if (L_->n == LOG_N) {
-        L_->on = false;                 // (full: the frame's end)
+        L_->on = false;                 // (full)
         return;
     }
     L_->seen[i >> 3] |= (uint8_t)(1u << (i & 7));
+    unsigned h = log_slot(i);
+    while (L_->hash[h]) h = (h + 1) & (LOG_HASH - 1);
     L_->at[L_->n] = (uint16_t)i;
-    L_->val[L_->n++] = O.ram2[i];
+    L_->val[L_->n] = O.ram2[i];
+    L_->hash[h] = (uint16_t)++L_->n;
 }
-static void log_swap(void)              // line 248's words <-> the frame end's
+// a word of the video RAM as of line 248
+static inline uint16_t VR(uint32_t i)
 {
-    for (int k = 0; k < L_->n; k++) {
-        const uint16_t t = O.ram2[L_->at[k]];
-        O.ram2[L_->at[k]] = L_->val[k];
-        L_->val[k] = t;
-    }
-    L_->swapped = !L_->swapped;
+    if (L_->seen[i >> 3] & (1u << (i & 7)))
+        for (unsigned h = log_slot(i), k; (k = L_->hash[h]) != 0; h = (h + 1) & (LOG_HASH - 1))
+            if (k <= LOG_N && L_->at[k - 1] == i) return L_->val[k - 1];
+    return O.ram2[i];
 }
-static void log_restart(bool on)        // the frame end's words back, a new log
+static void log_restart(bool on)        // a new log
 {
-    if (L_->swapped) log_swap();
     for (int k = 0; k < L_->n; k++) L_->seen[L_->at[k] >> 3] = 0;
+    if (L_->n) memset(L_->hash, 0, sizeof L_->hash);
     L_->n = 0;
     L_->on = on;
 }
+#else
+#define VR(i) O.ram2[i]
 #endif
 
 // ---------------------------------------------------------------------------
@@ -738,11 +747,11 @@ static void reset_sound(void)
 static int layer_px(int base, int rowscroll, uint16_t sx, uint16_t sy, int X, int Y, bool fg)
 {
     const int y = (Y + sy) & 0x1ff;
-    const int rs = Y < 256 ? O.ram2[rowscroll + Y] : 0;
+    const int rs = Y < 256 ? VR(rowscroll + Y) : 0;
     const int x = (X + ((sx - rs) & 0x1ff)) & 0x1ff;
     const int t = (y >> 3) * 64 + (x >> 3);
-    const uint16_t attr = O.ram2[base + t * 2];
-    const int code = O.ram2[base + t * 2 + 1] & 0x3fff;
+    const uint16_t attr = VR(base + t * 2);
+    const int code = VR(base + t * 2 + 1) & 0x3fff;
     const unsigned pen = arc_gfx_px(&kTileL, O.tiles, 0x80000, code, (attr & 0x4000) ? 7 - (x & 7) : x & 7,
                                     (attr & 0x8000) ? 7 - (y & 7) : y & 7);
     if (fg && !pen) return -1;
@@ -752,9 +761,6 @@ static int layer_px(int base, int rowscroll, uint16_t sx, uint16_t sy, int X, in
 // the picture's rows y0 to y1 - 1 (the shown state's)
 static void band_render(int y0, int y1, uint16_t *rows)
 {
-#if ARC_SMALL
-    if (!L_->swapped) log_swap();
-#endif
     const uint16_t *pal = O.shown.palette;
     for (int y = y0; y < y1; y++) {
         uint16_t *out = rows + (size_t)(y - y0) * W;
@@ -894,7 +900,7 @@ int arc_run_frame(const int16_t **audio)
     const int mc = (int)(MAIN_CLOCK / FPS / SCANLINES + 0.5), sc = (int)(SOUND_CLOCK / FPS / SCANLINES + 0.5);
     O.naudio = 0;
 #if ARC_SMALL
-    log_restart(false);                 // (the frame end's words back)
+    log_restart(false);                 // (the last picture's log done with)
 #endif
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 248) {
