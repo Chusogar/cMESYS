@@ -1,0 +1,6 @@
+# Hot code in IRAM on the TTGO VGA32 (out of the flash cache): the Z80 and the Next
+[mapping:specnext_hot]
+archive: libmain.a
+entries:
+    z80dsp (noflash)
+    specnext_core (noflash)

@@ -25,9 +25,10 @@ jobs:
           big=$(sed -n 's/^ARC_BIG := //p' main/drivers/arcades/arcades.mk)
           arcades=$(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk | tr ' ' '\n' | grep -vxF $(printf -- '-e %s ' $big) | tr '\n' ' ')
           # (this branch: the arcades adapted to the CYD)
-          echo "vga32=$(printf '%s\n' ql spectrum48 spectrum128 plus3 pentagon pentagon1024 scorpion cpc6128 c64 lynx msx1 msx2 apple2 apple2p apple2e apple2ee exl100 exeltel sg1000 coleco pv2000 pv1000 sms gamegear nes a2600 a7800 vectrex gameboy pcengine scv wonderswan genesis sega32x snes gba psx | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          echo "vga32=$(printf '%s\n' amiga atarist apple2gs macplus macii specnext samcoupe | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 
   cyd:
+    if: false
     needs: list
     runs-on: ubuntu-latest
     container: espressif/idf:v5.3.2
