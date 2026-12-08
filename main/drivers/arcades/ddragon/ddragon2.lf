@@ -1,0 +1,9 @@
+# Double Dragon II's hot code in IRAM on the CYD / VGA32 (out of the flash cache,
+# which its graphics read from the flash share): the HD6309, the Z80s, the video
+[mapping:ddragon2_hot]
+archive: libmain.a
+entries:
+    arc_util (noflash)
+    ddragon (noflash)
+    m6809dsp (noflash)
+    z80dsp (noflash)

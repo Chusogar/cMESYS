@@ -467,6 +467,11 @@ static uint8_t *ram_ptr(uint32_t pa)
     if (pa >= 0x40000000u || M.overlay) return NULL;
     if (M.glue == 3) return pa < 0x100000 ? &M.ram[pa] : NULL;
     if (pa < M.ram_size) return &M.ram[pa];
+    if (M.ram_size < (4u << 20)) {      // (1 or 2 MB, 256K or 512K SIMMs: bank A, mirrored in its 4 MB)
+        if (pa < (4u << 20)) return &M.ram[pa & (M.ram_size - 1)];
+        if (pa >= (8u << 20) && pa < (12u << 20)) return &M.ram[(pa - (8u << 20)) & (M.ram_size - 1)];
+        return NULL;
+    }
     if (M.ram_size < (8u << 20)) {      // (4 MB: bank A only, mirrored where the 8 MB one's is)
         if (pa >= (8u << 20) && pa < (12u << 20)) return &M.ram[pa - (8u << 20)];
         return NULL;
@@ -798,7 +803,7 @@ void musashi_instruction_hook(unsigned int pc)
 bool macii_init(const uint8_t *rom, const uint8_t *card_rom, int ram_mb)
 {
     if (!rom || !card_rom) return false;
-    const uint32_t ram_size = (uint32_t)(ram_mb == 4 ? 4 : 8) << 20;
+    const uint32_t ram_size = (uint32_t)(ram_mb == 1 || ram_mb == 2 || ram_mb == 4 ? ram_mb : 8) << 20;
     if (M.ram && M.ram_size != ram_size) {
         free(M.ram);
         M.ram = NULL;
