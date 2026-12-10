@@ -455,7 +455,7 @@ int arc_run_frame(const int16_t **audio)
         if (line == 0) T.dsw_a &= 0x7f;
         if (line == 248) {
             T.dsw_a |= 0x80;            // VBLANK
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         T.main_debt += main_cycles;
         T.main_debt -= m65xx_run(&T.main, (int)T.main_debt);

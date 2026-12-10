@@ -1176,7 +1176,7 @@ int arc_run_frame(const int16_t **audio)
         } else if (line == 223) {
             if (G.main_irq) zd_set_irq(&G.main, ZD_ASSERT, 0xff);
             if (G.sub_irq) zd_set_irq(&G.sub, ZD_ASSERT, 0xff);
-            render();
+            arc_draw_begin(), render(), arc_draw_end();
         }
     }
     if (audio) *audio = G.audio;

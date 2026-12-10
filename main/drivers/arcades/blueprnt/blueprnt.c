@@ -334,7 +334,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 239) {
             zd_set_irq(&P.main, ZD_HOLD, 0xff);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
         }
         P.main_debt += main_cycles;
         P.main_debt -= zd_run(&P.main, (int)P.main_debt);

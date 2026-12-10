@@ -194,12 +194,29 @@ typedef struct {
 } arc_lazy;
 bool arc_lazy_init(arc_lazy *l, int w, int h, int rows, void (*render)(int y0, int y1, uint16_t *rows));
 static inline void arc_lazy_frame(arc_lazy *l) { l->band = -1; }
+// While a driver composes its whole picture at once (a layer, the sprites
+// over it, mid-frame: arc_draw_begin / _end around it), a frontend reading
+// the last one from another core (the CYD's and VGA32's video task, the
+// RP2040's core 1) waits: it shows rows of the last picture or of the new
+// one, never one half drawn (sprites flickering). The desktop reads on the
+// emulation's own thread, between frames.
+extern volatile bool arc_drawing;
+extern volatile uint32_t arc_draw_seq;      // compositions begun
+static inline void arc_draw_begin(void) { arc_drawing = true; arc_draw_seq++; __sync_synchronize(); }
+static inline void arc_draw_end(void) { __sync_synchronize(); arc_drawing = false; }
 static inline const uint16_t *arc_lazy_row(arc_lazy *l, int y)
 {
     const int b = y / l->rows;
     if (b != l->band) {
         const int y0 = b * l->rows, y1 = y0 + l->rows < l->h ? y0 + l->rows : l->h;
-        l->render(y0, y1, l->buf);
+        uint32_t seq;
+        do {                                // (again if a new picture's snapshot overlapped it)
+            while (arc_drawing) {}
+            seq = arc_draw_seq;
+            __sync_synchronize();
+            l->render(y0, y1, l->buf);
+            __sync_synchronize();
+        } while (arc_drawing || seq != arc_draw_seq);
         l->band = b;
     }
     return l->buf + (size_t)(y % l->rows) * l->w;
@@ -207,6 +224,8 @@ static inline const uint16_t *arc_lazy_row(arc_lazy *l, int y)
 // a row of the last frame (the frontends)
 static inline const uint16_t *arc_frame_row(int y)
 {
+    while (arc_drawing) {}                  // (a few ms: the composition)
+    __sync_synchronize();
     return arc_frame_row_hook ? arc_frame_row_hook(y) : arc_frame() + (size_t)y * arc_game.w;
 }
 
