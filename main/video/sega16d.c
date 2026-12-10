@@ -149,9 +149,13 @@ void s16_render_tile_pages(s16video *v, uint32_t *low, uint32_t *high, int first
                            int color_shift, int code_mask, int pri_mask, bool use_tile_bank, bool extra_code_bit) {
     memset(low, 0, sizeof(uint32_t) * S16_MAP_W * S16_MAP_H);
     if (high) memset(high, 0, sizeof(uint32_t) * S16_MAP_W * S16_MAP_H);
-    // v->screens[base+0..3] = {TL, TR, BL, BR}
+    // v->screens[base+0..3]: the select word's nibbles from the top. On
+    // System 16A MAME swaps them in pairs ((p >> 4) & 0x0707 | (p << 4) &
+    // 0x7070) and takes them from the bottom (top-left, top-right,
+    // bottom-left, bottom-right): the top nibbles are the lower pages
+    // (Shinobi's title and streets). Hang-On: {TL, TR, BL, BR}.
     const int page_x[4] = {0, 512, 0, 512};
-    const int page_y[4] = {0, 0, 256, 256};
+    const int page_y[4] = {v->pages_16a ? 256 : 0, v->pages_16a ? 256 : 0, v->pages_16a ? 0 : 256, v->pages_16a ? 0 : 256};
     for (int p = 0; p < 4; p++) {
         const int num = first_page + p;
         const uint16_t pos = (uint16_t)(v->screens[(size_t)(num)] * 0x800);
