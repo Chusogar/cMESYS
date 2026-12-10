@@ -38,7 +38,7 @@ aab_link() {
         flats="$flats -R $out/flat/$n.zip"
     done
     "$AAPT2" link --proto-format -o "$out/aab/proto.apk" -I "$JAR" --manifest "$manifest" \
-        --min-sdk-version 21 --target-sdk-version 35 --auto-add-overlay \
+        --min-sdk-version 24 --target-sdk-version 35 --auto-add-overlay \
         --java "$out/gen" --custom-package com.chusogar.cmesys.app -A "$assets" $flats
 }
 

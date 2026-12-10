@@ -120,8 +120,8 @@ for game in $GAMES; do
     [ "${ROMS:-}" = external ] && ROMDEF="-DCMESYS_ROMS_EXTERNAL"
     for abi in arm64-v8a x86_64; do
         case $abi in
-            arm64-v8a) triple=aarch64-linux-android21 ;;
-            x86_64)    triple=x86_64-linux-android21 ;;
+            arm64-v8a) triple=aarch64-linux-android24 ;;
+            x86_64)    triple=x86_64-linux-android24 ;;
         esac
         obj="$OUT/obj${ROMDEF:+-noroms}/$game/$abi"
         mkdir -p "$obj" "$OUT/lib/$abi"
@@ -173,13 +173,13 @@ if [ "${PLAY:-}" = 1 ]; then
 else
     aapt package -f -m -J "$OUT/gen" -M "$HERE/arcade/AndroidManifest.xml" -S "$HERE/arcade/res" -S "$HERE/app/res" \
         --auto-add-overlay --custom-package com.chusogar.cmesys.app -I "$JAR" \
-        -A "$OUT/assets" --min-sdk-version 21 --target-sdk-version 35 -F "$OUT/apk/base.apk"
+        -A "$OUT/assets" --min-sdk-version 24 --target-sdk-version 35 -F "$OUT/apk/base.apk"
 fi
 javac -nowarn -Xlint:-options --release 8 -encoding UTF-8 -classpath "$JAR" -d "$OUT/classes" \
     $(find "$HERE/arcade/src" "$OUT/gen" -name '*.java') \
     "$HERE/app/src/com/chusogar/cmesys/app/SoftMenu.java" "$HERE/app/src/com/chusogar/cmesys/app/HelpActivity.java" \
     "$HERE/app/src/com/chusogar/cmesys/app/EdgeInsets.java"
-"$DX" --dex --min-sdk-version=21 --output="$OUT/apk/classes.dex" "$OUT/classes"
+"$DX" --dex --min-sdk-version=24 --output="$OUT/apk/classes.dex" "$OUT/classes"
 
 if [ "${PLAY:-}" = 1 ]; then
     mkdir -p "$ROOT/dist/play"
@@ -193,6 +193,6 @@ cp "$OUT/apk/base.apk" "$OUT/apk/unsigned.apk"
 (cd "$OUT" && zip -q -r apk/unsigned.apk lib)
 zipalign -f -p 4 "$OUT/apk/unsigned.apk" "$OUT/apk/aligned.apk"
 apksigner sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android --ks-key-alias cmesys \
-    --min-sdk-version 21 --v4-signing-enabled false --out "$APK" "$OUT/apk/aligned.apk"
+    --min-sdk-version 24 --v4-signing-enabled false --out "$APK" "$OUT/apk/aligned.apk"
 apksigner verify "$APK"
 echo "$APK ($(stat -c %s "$APK") bytes)"
