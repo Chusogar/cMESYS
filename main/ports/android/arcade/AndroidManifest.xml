@@ -3,10 +3,10 @@
      (":game", which loads only that game's library). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.chusogar.cmesys.arcade"
-    android:versionCode="2"
+    android:versionCode="3"
     android:versionName="2.0">
 
-    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />

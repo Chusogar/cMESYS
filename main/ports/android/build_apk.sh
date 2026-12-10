@@ -195,7 +195,7 @@ build() {
     else
         aapt package -f -m -J "$OUT/gen" -M "$OUT/AndroidManifest.xml" -S "$MD/res" -S "$HERE/app/res" \
             --auto-add-overlay --custom-package com.chusogar.cmesys.app -I "$JAR" \
-            -A "$OUT/assets" --min-sdk-version 24 --target-sdk-version 35 -F "$OUT/apk/base.apk"
+            -A "$OUT/assets" --min-sdk-version 24 --target-sdk-version 36 -F "$OUT/apk/base.apk"
     fi
     javac -nowarn -Xlint:-options --release 8 -encoding UTF-8 -classpath "$JAR" -d "$OUT/classes" \
         $(find "$HERE/app/src" "$OUT/src" "$OUT/gen" -name '*.java')
