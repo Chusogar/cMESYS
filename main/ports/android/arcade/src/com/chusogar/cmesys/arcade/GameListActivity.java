@@ -93,6 +93,7 @@ public final class GameListActivity extends Activity {
         });
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        com.chusogar.cmesys.app.EdgeInsets.apply(this);              // (Android 15: edge to edge)
     }
 
     private ImageButton barButton(int icon, View.OnClickListener l) {

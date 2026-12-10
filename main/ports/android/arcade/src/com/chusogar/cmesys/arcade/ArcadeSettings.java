@@ -24,5 +24,6 @@ public final class ArcadeSettings extends PreferenceActivity {
         super.onCreate(state);
         getPreferenceManager().setSharedPreferencesMode(Context.MODE_MULTI_PROCESS);
         addPreferencesFromResource(R.xml.arcade_prefs);
+        com.chusogar.cmesys.app.EdgeInsets.apply(this);              // (Android 15: edge to edge)
     }
 }
