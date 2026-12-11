@@ -151,7 +151,7 @@ int main(int argc, char **argv)
     bool busy = false, playing = false;
     while (sdl_port_poll(NULL)) {
         char *drop;
-        while ((drop = sdl_port_next_drop()) != NULL) {
+        while ((drop = comp_next_drop(&mm)) != NULL) {
             apply_path(drop, target_drive);
             free(drop);
             mm.open = false;

@@ -235,7 +235,7 @@ int main(int argc, char **argv)
 
     while (sdl_port_poll(NULL)) {
         char *drop;
-        while ((drop = sdl_port_next_drop()) != NULL) {
+        while ((drop = comp_next_drop(&mm)) != NULL) {
             insert(target_drive, drop);
             target_drive = 0;
             free(drop);

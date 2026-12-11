@@ -37,6 +37,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /** The machine: its screen, the on-screen keyboard and the menu (laid out
  *  after Hataroid: the menu bar opens with BACK or the corner button and
@@ -665,6 +668,10 @@ public final class MachineActivity extends Activity implements KeyboardView.List
 
     private void loadUri(Uri uri, int slot) {
         String name = displayName(uri);
+        if (name.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+            loadZip(uri, name, slot);
+            return;
+        }
         if (loadInPlace(uri, name, slot)) {
             addRecent(uri, name);
             return;
@@ -674,6 +681,73 @@ public final class MachineActivity extends Activity implements KeyboardView.List
             if (loadStream(in, name, slot)) addRecent(uri, name);
         } catch (IOException | SecurityException e) {
             toast("No se puede leer el archivo");
+        }
+    }
+
+    // --- a .zip: the media in it, chosen from a list when there are several ---
+    /** What comes with media in a .zip and is not media itself. */
+    private static final String[] ZIP_SKIP = { ".txt", ".nfo", ".diz", ".doc", ".docx", ".pdf", ".rtf", ".md",
+            ".htm", ".html", ".xml", ".url", ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".ico", ".zip" };
+
+    private static boolean zipWanted(ZipEntry e) {
+        String n = e.getName();
+        if (e.isDirectory() || n.startsWith("__MACOSX/") || n.endsWith("/")) return false;
+        String low = n.toLowerCase(Locale.ROOT);
+        for (String s : ZIP_SKIP) if (low.endsWith(s)) return false;
+        return true;
+    }
+
+    private static String baseName(String path) {
+        int k = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        return k >= 0 ? path.substring(k + 1) : path;
+    }
+
+    private void loadZip(final Uri uri, final String zipName, final int slot) {
+        final List<String> names = new ArrayList<>();
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException();
+            ZipInputStream z = new ZipInputStream(in);
+            ZipEntry e;
+            while ((e = z.getNextEntry()) != null && names.size() < 256)
+                if (zipWanted(e)) names.add(e.getName());
+        } catch (IOException | SecurityException | IllegalArgumentException e) {
+            toast("No se puede leer " + zipName);
+            return;
+        }
+        if (names.isEmpty()) {
+            toast("No hay medios en " + zipName);
+            return;
+        }
+        if (names.size() == 1) {
+            loadZipEntry(uri, zipName, names.get(0), slot);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(zipName)
+                .setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        loadZipEntry(uri, zipName, names.get(which), slot);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    /** The entry copied out (with its own name: the cores tell the media by
+     *  the extension) and loaded; the .zip is what goes in the recent list. */
+    private void loadZipEntry(Uri uri, String zipName, String entry, int slot) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException();
+            ZipInputStream z = new ZipInputStream(in);
+            ZipEntry e;
+            while ((e = z.getNextEntry()) != null) {
+                if (!e.getName().equals(entry)) continue;
+                if (loadStream(z, baseName(entry), slot)) addRecent(uri, zipName);
+                return;
+            }
+            toast("No está " + entry);
+        } catch (IOException | SecurityException | IllegalArgumentException e) {
+            toast("No se puede leer " + zipName);
         }
     }
 

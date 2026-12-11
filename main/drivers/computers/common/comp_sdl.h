@@ -17,6 +17,7 @@
 #endif
 #include "sdl_port.h"
 #include "../../../ports/esp32-cyd/font5x7.h"
+#include "comp_zip.h"
 
 typedef struct {
     uint32_t *rgb;              // the picture the menu is drawn over
@@ -79,7 +80,8 @@ static void comp_draw_menu(comp_menu *mm)
 }
 
 // A file from a dialog (malloc'd), or NULL. The web page opens its file input.
-static char *comp_pick_path(comp_menu *mm)
+// (a .zip offered too: comp_pick_path gives the entry in it to load)
+static char *comp_pick_raw(comp_menu *mm)
 {
 #ifdef __EMSCRIPTEN__
     (void)mm;
@@ -89,7 +91,8 @@ static char *comp_pick_path(comp_menu *mm)
     // the Windows open dialog (comdlg32), filtered as zenity's: "*.sna;*.dsk"
     char filter[600], file[MAX_PATH] = "";
     int n = snprintf(filter, sizeof filter, "%s", mm->exts) + 1;
-    for (const char *f = mm->filter; *f && n < (int)sizeof filter - 8; f++) filter[n++] = *f == ' ' ? ';' : *f;
+    for (const char *f = mm->filter; *f && n < (int)sizeof filter - 16; f++) filter[n++] = *f == ' ' ? ';' : *f;
+    n += snprintf(filter + n, sizeof filter - (size_t)n, ";*.zip");
     filter[n++] = 0;
     memcpy(filter + n, "All\0*.*\0\0", 10);
     OPENFILENAMEA o;
@@ -104,9 +107,9 @@ static char *comp_pick_path(comp_menu *mm)
     return _strdup(file);
 #else
     char z[1024], k[1024];
-    snprintf(z, sizeof z, "zenity --file-selection --title='%s' --file-filter='%s|%s' --file-filter='*|*' 2>/dev/null",
+    snprintf(z, sizeof z, "zenity --file-selection --title='%s' --file-filter='%s ZIP|%s *.zip *.ZIP' --file-filter='*|*' 2>/dev/null",
              mm->title, mm->exts, mm->filter);
-    snprintf(k, sizeof k, "kdialog --getopenfilename . '%s' 2>/dev/null", mm->filter);
+    snprintf(k, sizeof k, "kdialog --getopenfilename . '%s *.zip *.ZIP' 2>/dev/null", mm->filter);
     const char *cmds[] = { z, k, NULL };
     for (int i = 0; cmds[i]; i++) {
         FILE *p = popen(cmds[i], "r");
@@ -126,6 +129,32 @@ static char *comp_pick_path(comp_menu *mm)
     comp_note(mm, "No file dialog: drag-and-drop the file");
     return NULL;
 #endif
+}
+
+// A path to load out of what was picked or dropped: a .zip gives the entry
+// the machine takes (chosen from a list when there are several); NULL:
+// nothing (the reason in the menu's note)
+static char *comp_resolve(comp_menu *mm, char *path)
+{
+    if (!path) return NULL;
+    char why[128];
+    char *r = comp_zip_resolve(path, mm->filter, mm->rgb, mm->w, mm->h, why, sizeof why);
+    if (why[0]) comp_note(mm, why);
+    free(path);
+    return r;
+}
+
+static char *comp_pick_path(comp_menu *mm) { return comp_resolve(mm, comp_pick_raw(mm)); }
+
+// sdl_port_next_drop(), with a dropped .zip opened as comp_pick_path's
+static char *comp_next_drop(comp_menu *mm)
+{
+    char *d;
+    while ((d = sdl_port_next_drop()) != NULL) {
+        char *r = comp_resolve(mm, d);
+        if (r) return r;
+    }
+    return NULL;
 }
 
 static const char *comp_basename(const char *path)
@@ -155,7 +184,7 @@ static void comp_web_setup(const char *label, const char *accept)
             var span = bar.querySelector('span');
             if (span) span.textContent = UTF8ToString($0);
             var inp = document.getElementById('zx-media-file');
-            if (inp) inp.setAttribute('accept', UTF8ToString($1) + ',application/octet-stream');
+            if (inp) inp.setAttribute('accept', UTF8ToString($1) + ',.zip,application/octet-stream');
         }
         function dropFile(f) {
             if (!f) return;

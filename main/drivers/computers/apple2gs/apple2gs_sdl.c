@@ -119,7 +119,7 @@ int main(int argc, char **argv)
     bool busy = false;
     while (sdl_port_poll(NULL)) {
         char *drop;
-        while ((drop = sdl_port_next_drop()) != NULL) {
+        while ((drop = comp_next_drop(&mm)) != NULL) {
             apply_path(drop, ndisks == 0);
             free(drop);
             mm.open = false;

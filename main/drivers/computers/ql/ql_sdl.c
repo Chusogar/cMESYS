@@ -28,6 +28,7 @@
 #include "zx8301.h"
 #include "rom_data.h"
 #include "../../../ports/esp32-cyd/font5x7.h"
+#include "../common/comp_zip.h"
 
 static uint8_t ram[QL_RAM_BLOCKS][0x8000];
 static uint32_t frame[QL_W * QL_H];
@@ -95,8 +96,8 @@ static char *pick_mdv_path(void)
 #else
     // Prefer zenity, then kdialog; otherwise tell the user to drag-and-drop.
     const char *cmds[] = {
-        "zenity --file-selection --title='QL cartridge (.mdv)' --file-filter='QLAY MDV|*.mdv *.MDV' 2>/dev/null",
-        "kdialog --getopenfilename . '*.mdv' 2>/dev/null",
+        "zenity --file-selection --title='QL cartridge (.mdv)' --file-filter='QLAY MDV, ZIP|*.mdv *.MDV *.zip *.ZIP' 2>/dev/null",
+        "kdialog --getopenfilename . '*.mdv *.zip' 2>/dev/null",
         NULL
     };
     for (int i = 0; cmds[i]; i++) {
@@ -120,7 +121,7 @@ static char *pick_mdv_path(void)
 #endif
 }
 
-static void apply_path(const char *path)
+static void load_one(const char *path)
 {
     if (!path || !path[0]) return;
     if (ql_cart_host_load_file(path)) {
@@ -131,6 +132,18 @@ static void apply_path(const char *path)
         menu_note("Not a QLAY .mdv (174930 bytes)");
     }
     set_title();
+}
+
+// A .mdv, or a .zip: the .mdv in it (chosen from a list when there are several)
+static void apply_path(const char *path)
+{
+    char why[128];
+    char *p = comp_zip_resolve(path, "*.mdv", frame, QL_W, QL_H, why, sizeof why);
+    if (why[0]) menu_note(why);
+    if (p) {
+        load_one(p);
+        free(p);
+    }
 }
 
 static void menu_activate(void)

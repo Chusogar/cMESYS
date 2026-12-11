@@ -107,7 +107,7 @@ int main(int argc, char **argv)
     dspc_inputs in;
     while (sdl_port_poll(NULL)) {
         char *drop;
-        while ((drop = sdl_port_next_drop()) != NULL) {
+        while ((drop = comp_next_drop(&mm)) != NULL) {
             load_path(drop);
             free(drop);
             mm.open = false;

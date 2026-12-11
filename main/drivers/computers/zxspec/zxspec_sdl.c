@@ -19,6 +19,7 @@
 #include "zxspec_core.h"
 #include "rom_data.h"
 #include "../../../ports/esp32-cyd/font5x7.h"
+#include "../common/comp_zip.h"
 
 #ifndef ZX_MODEL
 #define ZX_MODEL ZX_SPEC48
@@ -71,7 +72,7 @@ static void note(const char *s)
     printf("%s\n", menu_msg);
 }
 
-static void apply_path(const char *path)
+static void load_one(const char *path)
 {
     if (!path || !path[0]) return;
     if (zxspec_load_file(cpu_m, path)) {
@@ -87,6 +88,20 @@ static void apply_path(const char *path)
     set_title();
 }
 
+// A file to load, or a .zip: the media in it (chosen from a list when there
+// are several; comp_zip.h)
+#define ZX_ZIP_FILTER "*.tap *.tzx *.cdt *.csw *.pzx *.sna *.z80 *.rzx *.trd *.scl *.dsk *.rom *.if2"
+static void apply_path(const char *path)
+{
+    char why[128];
+    char *p = comp_zip_resolve(path, ZX_ZIP_FILTER, frame, ZX_PIC_W, ZX_PIC_H, why, sizeof why);
+    if (why[0]) note(why);
+    if (p) {
+        load_one(p);
+        free(p);
+    }
+}
+
 static char *pick_path(void)
 {
 #ifdef __EMSCRIPTEN__
@@ -96,8 +111,8 @@ static char *pick_path(void)
     const char *cmds[] = {
         "zenity --file-selection --title='Spectrum media' --file-filter='" ZX_MEDIA_LABEL "|"
         "*.tap *.TAP *.tzx *.TZX *.cdt *.CDT *.csw *.CSW *.pzx *.PZX *.sna *.SNA *.z80 *.Z80 *.rzx *.RZX "
-        "*.trd *.TRD *.scl *.SCL *.dsk *.DSK *.rom *.ROM *.if2 *.IF2' --file-filter='*|*' 2>/dev/null",
-        "kdialog --getopenfilename . '*.tap *.tzx *.cdt *.csw *.pzx *.sna *.z80 *.rzx *.trd *.scl *.dsk *.rom *.if2' 2>/dev/null",
+        "*.trd *.TRD *.scl *.SCL *.dsk *.DSK *.rom *.ROM *.if2 *.IF2 *.zip *.ZIP' --file-filter='*|*' 2>/dev/null",
+        "kdialog --getopenfilename . '*.tap *.tzx *.cdt *.csw *.pzx *.sna *.z80 *.rzx *.trd *.scl *.dsk *.rom *.if2 *.zip' 2>/dev/null",
         NULL
     };
     for (int i = 0; cmds[i]; i++) {
