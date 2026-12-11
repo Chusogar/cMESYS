@@ -198,19 +198,58 @@ static void stand_in_bios(void)
     S.bios[0x68] = 0x80;
 }
 
-bool cons_init(void)
+// The real BIOS (built in, else from storage: romfs), looked for again at
+// every reset until found: one imported while running is then picked up
+// (it is what draws the COLECOVISION title screen)
+static void find_bios(void)
 {
-    S.mem = (uint8_t *)calloc(1, 0x10000);
-    S.vram = (uint8_t *)calloc(1, 0x4000);
-    S.fb = (uint16_t *)calloc(TMS_W * TMS_H, sizeof(uint16_t));
-    if (!S.mem || !S.vram || !S.fb) return false;
-    coleco_rom_load();                     // (the BIOS from storage when not built in: romfs)
+    if (S.real_bios) return;
+    if (!coleco_rom_bios) coleco_rom_load();
     if (coleco_rom_bios) {
         memcpy(S.bios, coleco_rom_bios, sizeof S.bios);
         S.real_bios = true;
     } else {
         stand_in_bios();
     }
+}
+
+// Without the BIOS and with no cartridge the stand-in has nothing to show:
+// say so on the screen (rather than a black one)
+#include "../../../ports/esp32-cyd/font5x7.h"
+static void draw_text(int y, const char *s, int scale, uint16_t fg)
+{
+    const int x0 = (TMS_W - ((int)strlen(s) * 6 - 1) * scale) / 2;
+    for (int i = 0; s[i]; i++) {
+        int ch = (unsigned char)s[i];
+        if (ch >= 'a' && ch <= 'z') ch -= 32;
+        if (ch < 32 || ch > 90) ch = '?';
+        for (int col = 0; col < 5; col++)
+            for (int row = 0; row < 7; row++)
+                if (font5x7[ch - 32][col] & (1u << row))
+                    for (int dy = 0; dy < scale; dy++)
+                        for (int dx = 0; dx < scale; dx++) {
+                            const int x = x0 + (i * 6 + col) * scale + dx, yy = y + row * scale + dy;
+                            if (x >= 0 && x < TMS_W && yy >= 0 && yy < TMS_H) S.fb[yy * TMS_W + x] = fg;
+                        }
+    }
+}
+
+static void no_bios_screen(void)
+{
+    for (int i = 0; i < TMS_W * TMS_H; i++) S.fb[i] = S.pal[1];
+    draw_text(48, "COLECOVISION", 2, S.pal[15]);
+    draw_text(96, "BIOS NOT FOUND:", 1, S.pal[11]);
+    draw_text(108, "COLECO.ROM (OR COLECO.ZIP)", 1, S.pal[11]);
+    draw_text(132, "HOMEBREW CARTRIDGES ONLY", 1, S.pal[14]);
+}
+
+bool cons_init(void)
+{
+    S.mem = (uint8_t *)calloc(1, 0x10000);
+    S.vram = (uint8_t *)calloc(1, 0x4000);
+    S.fb = (uint16_t *)calloc(TMS_W * TMS_H, sizeof(uint16_t));
+    if (!S.mem || !S.vram || !S.fb) return false;
+    find_bios();
     for (int i = 0; i < 16; i++) S.pal[i] = cons_rgb565(tms_palette[i]);
     S.z80.read = rd;
     S.z80.write = wr;
@@ -229,6 +268,7 @@ bool cons_init(void)
 
 void cons_reset(void)
 {
+    find_bios();
     zd_reset(&S.z80);
     sn76496_reset(&S.psg);
     ay8910_reset(&S.ay);
@@ -335,6 +375,7 @@ int cons_run_frame(const int16_t **audio)
             for (int x = 0; x < TMS_W; x++) row[x] = S.pal[pen[x]];
         }
     }
+    if (!S.real_bios && !S.cart) no_bios_screen();
     *audio = S.audio;
     return S.naudio;
 }
