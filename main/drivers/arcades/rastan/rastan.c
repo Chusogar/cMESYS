@@ -117,8 +117,9 @@ static void main_write(uint32_t a, uint16_t v)
     switch (a & ~1u) {
     case 0x350008: case 0x3c0000: return;
     case 0x380000: S.sprite_bank = (uint8_t)((v & 0xe0) >> 5); return;
-    case 0x3e0000: tc0140sytd_port_w(&S.syt, (uint8_t)(v >> 8)); return;
-    case 0x3e0002: tc0140sytd_comm_w(&S.syt, (uint8_t)(v >> 8)); return;
+    // (the PC060HA on the low byte: 3e0001 / 3e0003)
+    case 0x3e0000: tc0140sytd_port_w(&S.syt, (uint8_t)v); return;
+    case 0x3e0002: tc0140sytd_comm_w(&S.syt, (uint8_t)v); return;
     case 0xc20000: S.scroll_y1 = (uint16_t)((512 - v) & 0x1ff); return;
     case 0xc20002: S.scroll_y2 = (uint16_t)((512 - v) & 0x1ff); return;
     case 0xc40000: S.scroll_x1 = (uint16_t)((512 - v) & 0x1ff); return;
@@ -136,7 +137,7 @@ static uint8_t cpu_rb(void *u, uint32_t a)
 {
     (void)u;
     a &= 0xffffff;
-    if ((a & ~1u) == 0x3e0002) return (a & 1) == 0 ? tc0140sytd_comm_r(&S.syt) : 0;
+    if ((a & ~1u) == 0x3e0002) return (a & 1) ? tc0140sytd_comm_r(&S.syt) : 0;
     const uint16_t w = main_read(a);
     return (a & 1) ? (uint8_t)w : (uint8_t)(w >> 8);
 }
@@ -145,11 +146,11 @@ static void cpu_wb(void *u, uint32_t a, uint8_t v)
     (void)u;
     a &= 0xffffff;
     if ((a & ~1u) == 0x3e0000) {
-        if ((a & 1) == 0) tc0140sytd_port_w(&S.syt, v);
+        if (a & 1) tc0140sytd_port_w(&S.syt, v);
         return;
     }
     if ((a & ~1u) == 0x3e0002) {
-        if ((a & 1) == 0) tc0140sytd_comm_w(&S.syt, v);
+        if (a & 1) tc0140sytd_comm_w(&S.syt, v);
         return;
     }
     uint16_t w = main_read(a);
@@ -229,7 +230,7 @@ static void sound_cycles(void *u, int cycles)
     S.audio_acc += (int64_t)cycles * RATE;
     while (S.audio_acc >= SOUND_CLOCK) {
         S.audio_acc -= SOUND_CLOCK;
-        const int32_t s = ym2151_update(&S.ym) + msm5205d_output(&S.msm) / 4;
+        const int32_t s = (ym2151_update(&S.ym) + msm5205d_output(&S.msm) / 4) * 3 / 4;   // (x3/4: it clipped)
         if (S.naudio < 4096) S.audio[S.naudio++] = arc_clamp16(s);
     }
 }
