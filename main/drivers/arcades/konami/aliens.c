@@ -155,7 +155,8 @@ static uint8_t snd_rd(void *u, uint16_t a)
     if (a <= 0x87ff) return A.snd_mem[a];
     if (a == 0xa000 || a == 0xa001) return ym2151_status(&A.ym);
     if (a == 0xc000) return A.sound_latch;
-    return 0;                                       // (the 007232 reads back 0)
+    if (a >= 0xe000 && a <= 0xe00d) return k007232d_read(&A.pcm, a & 0x0f);   // (a read of 5 / 0b keys on)
+    return 0;
 }
 
 static void snd_wr(void *u, uint16_t a, uint8_t v)
@@ -170,7 +171,6 @@ static void snd_wr(void *u, uint16_t a, uint8_t v)
 static uint8_t no_in(void *u, uint16_t p) { (void)u, (void)p; return 0xff; }
 static void no_out(void *u, uint16_t p, uint8_t v) { (void)u, (void)p, (void)v; }
 static void snd_cycles(void *u, int c) { (void)u; if (c > 0) ym2151_run_timers(&A.ym, c); }
-static void ym_irq(void *u, bool on) { (void)u; zd_set_irq(&A.snd, on ? ZD_HOLD : ZD_CLEAR, 0xff); }
 static void ym_port(void *u, uint8_t v) { (void)u; k007232d_set_bank(&A.pcm, (v >> 1) & 1, v & 1); }
 
 static void pcm_volume(void *u, uint8_t v)
@@ -247,7 +247,8 @@ bool arc_init(void)
     A.snd.cycles = snd_cycles;
     zd_init(&A.snd);
     ym2151_init(&A.ym, SOUND_CLOCK, RATE);
-    A.ym.irq_handler = ym_irq;
+    // (the YM2151's IRQ is not wired on Aliens, as MAME: held, it kept the Z80
+    // in its interrupt and the commands from the main CPU were lost)
     A.ym.port_handler = ym_port;
     arc_reset();
     return true;
@@ -280,7 +281,7 @@ int arc_run_frame(const int16_t **audio)
         while (A.audio_acc >= SOUND_CLOCK) {
             A.audio_acc -= SOUND_CLOCK;
             int32_t s = ym2151_update(&A.ym) + k007232d_update(&A.pcm);
-            s *= 24;
+            s = s * 3 / 4;                          // (the YM2151 is full scale already)
             if (A.naudio < 1024) A.audio[A.naudio++] = arc_clamp16(s);
         }
     }

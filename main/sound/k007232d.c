@@ -53,6 +53,20 @@ void k007232d_write(k007232d *k, uint8_t a, uint8_t v)
     }
 }
 
+uint8_t k007232d_read(k007232d *k, uint8_t a)
+{
+    const uint8_t r = a & 0x0f;
+    if (r == 0x05 || r == 0x0b) {
+        const int p = r == 0x0b;
+        k->start[p] = start_of(k, p);
+        if (k->start[p] < k->rom_size) {
+            k->play[p] = true;
+            k->address[p] = 0;
+        }
+    }
+    return 0;
+}
+
 int32_t k007232d_update(k007232d *k)
 {
     int32_t o1 = 0, o2 = 0;

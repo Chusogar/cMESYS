@@ -178,6 +178,8 @@ static uint8_t snd_rd(void *u, uint16_t a)
 {
     (void)u;
     if (a <= 0x87ff) return J.snd_mem[a];
+    if (a >= 0xa000 && a <= 0xa00d) return k007232d_read(&J.pcm0, a & 0x0f);
+    if (a >= 0xb000 && a <= 0xb00d) return k007232d_read(&J.pcm1, a & 0x0f);
     if (a == 0xc001) return ym2151_status(&J.ym);
     if (a == 0xe000) return J.sound_latch;
     return 0;
@@ -207,14 +209,13 @@ static void snd_cycles(void *u, int c)
     while (J.audio_acc >= SOUND_CLOCK) {
         J.audio_acc -= SOUND_CLOCK;
         int32_t s = ym2151_update(&J.ym) + k007232d_update(&J.pcm0) + k007232d_update(&J.pcm1);
-        s *= 24;
+        s = s * 3 / 4;                              // (the YM2151 is full scale already)
         if (J.naudio < 1024) J.audio[J.naudio++] = arc_clamp16(s);
     }
 }
 
 static uint8_t no_in(void *u, uint16_t p) { (void)u, (void)p; return 0xff; }
 static void no_out(void *u, uint16_t p, uint8_t v) { (void)u, (void)p, (void)v; }
-static void ym_irq(void *u, bool on) { (void)u; zd_set_irq(&J.snd, on ? ZD_HOLD : ZD_CLEAR, 0xff); }
 static void pcm0_vol(void *u, uint8_t v)
 {
     (void)u;
@@ -351,7 +352,8 @@ bool arc_init(void)
     J.snd.cycles = snd_cycles;
     zd_init(&J.snd);
     ym2151_init(&J.ym, SOUND_CLOCK, RATE);
-    J.ym.irq_handler = ym_irq;
+    // (the YM2151's IRQ is not wired on Ajax, as MAME: held, it kept the Z80
+    // in its interrupt and the commands from the main CPU were lost)
     arc_reset();
     return true;
 }
