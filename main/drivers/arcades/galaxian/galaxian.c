@@ -187,16 +187,12 @@ static void ppi_w(int chip, int idx, uint8_t v)
     if (chip == 0) return;
     if (idx == 0) G.sound_latch = v;
     else if (idx == 1) {
-#if SCRAMBLE
-        // bit 3 falling: the sound IRQ; bit 4: mute
+        // (Scramble and Frogger alike, MAME's konami_sound_control_w) bit 3
+        // falling: the sound IRQ; bit 4: mute
         const uint8_t old = G.port_b_latch;
         G.port_b_latch = v;
         if ((old & 0x08) && !(v & 0x08)) zd_set_irq(&G.sound, ZD_HOLD, 0xff);
         G.sound_mute = (v & 0x10) != 0;
-#else
-        if (G.port_b_latch == 0 && v != 0) zd_set_irq(&G.sound, ZD_HOLD, 0xff);
-        G.port_b_latch = v;
-#endif
     }
 #if SCRAMBLE
     else {                              // the protection
@@ -233,7 +229,8 @@ static uint8_t timer_r(void)
         c -= period / 2;
     }
     const uint8_t v = (uint8_t)((hi << 7) | (((c >> 14) & 1) << 6) | (((c >> 13) & 1) << 5) | (((c >> 11) & 1) << 4) | 0x0e);
-    if (FROGGER) return (uint8_t)((v & 0xc7) | ((v & 0x08) << 3) | (v & 0x10) | ((v & 0x20) >> 3));
+    // (Frogger: bits 3 and 5 swapped, MAME's bitswap<8>(v, 7,6,3,4,5,2,1,0))
+    if (FROGGER) return (uint8_t)((v & 0xd7) | ((v & 0x08) << 2) | ((v & 0x20) >> 2));
     return v;
 }
 
@@ -416,7 +413,7 @@ static void cycles(void *u, int c)
         G.audio_acc -= CLOCK;
         int32_t s = 0;
 #if KONAMI
-        if (!G.sound_mute) s = FROGGER ? ay8910_render(&G.ay0) : ay8910_render(&G.ay0) + ay8910_render(&G.ay1);
+        if (!G.sound_mute) s = FROGGER ? ay8910_render(&G.ay0) * 2 : ay8910_render(&G.ay0) + ay8910_render(&G.ay1);   // (Frogger: one AY, x2)
 #endif
         if (G.naudio < 1024) G.audio[G.naudio++] = arc_clamp16(s);
     }
