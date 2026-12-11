@@ -35,7 +35,18 @@
 #define W SW
 #define H SH
 #endif
-#define SSIO_PERIOD (160 * 2 * 16 * 10)
+// the picture kept: ARC_SMALL (the CYD) every other row and column of it
+#if ARC_SMALL
+#define FW (W / 2)
+#define FH (H / 2)
+#else
+#define FW W
+#define FH H
+#endif
+#define PRIO_N (512 * FW / W)
+// the 14024 counter is clocked at 16 MHz / 2 / 16 / 10 (50 kHz): every 40
+// cycles of the 2 MHz sound CPU (its bit 6 is the IRQ: ~390 Hz)
+#define SSIO_PERIOD (SOUND_CLOCK / (16000000 / (2 * 16 * 10)))
 
 #if ARC_VARIANT == 0
 static const char *const kSets[] = { "tapper", NULL };
@@ -43,7 +54,7 @@ static const arc_rom kMain[] = { {"tapper_c.p.u._pg_0_1c_1-27-84.1c", 0x4000, 0x
 static const arc_rom kSnd[] = { {"tapper_sound_snd_0_a7_12-7-83.a7", 0x1000, 0x0000, 0x0e8bb9d5}, {"tapper_sound_snd_1_a8_12-7-83.a8", 0x1000, 0x1000, 0x0cf0e29b}, {"tapper_sound_snd_2_a9_12-7-83.a9", 0x1000, 0x2000, 0x31eb6dc6}, {"tapper_sound_snd_3_a10_12-7-83.a10", 0x1000, 0x3000, 0x01a9be6a}, };
 static const arc_rom kChars[] = { {"tapper_c.p.u._bg_1_6f_12-7-83.6f", 0x4000, 0x0000, 0x2a30238c}, {"tapper_c.p.u._bg_0_5f_12-7-83.5f", 0x4000, 0x4000, 0x394ab576}, };
 static const arc_rom kSprites[] = { {"tapper_video_fg_1_a7_12-7-83.a7", 0x4000, 0x00000, 0x32509011}, {"tapper_video_fg_0_a8_12-7-83.a8", 0x4000, 0x04000, 0x8412c808}, {"tapper_video_fg_3_a5_12-7-83.a5", 0x4000, 0x08000, 0x818fffd4}, {"tapper_video_fg_2_a6_12-7-83.a6", 0x4000, 0x0c000, 0x67e37690}, {"tapper_video_fg_5_a3_12-7-83.a3", 0x4000, 0x10000, 0x800f7c8a}, {"tapper_video_fg_4_a4_12-7-83.a4", 0x4000, 0x14000, 0x32674ee6}, {"tapper_video_fg_7_a1_12-7-83.a1", 0x4000, 0x18000, 0x070b4c81}, {"tapper_video_fg_6_a2_12-7-83.a2", 0x4000, 0x1c000, 0xa37aef36}, };
-const arc_info arc_game = { "tapper", "Tapper", "Bally Midway", 1983, W, H, FPS, RATE, kSets,
+const arc_info arc_game = { "tapper", "Tapper", "Bally Midway", 1983, FW, FH, FPS, RATE, kSets,
                             { "SERVE", "TAP", NULL, NULL }, ARC_JOY_8WAY };
 #define CHARS 0x400
 #define SPRITES 0x100
@@ -56,7 +67,7 @@ static const arc_rom kMain[] = { {"scpu-pga_lctn-c2_tron_aug_9.c2", 0x2000, 0x00
 static const arc_rom kSnd[] = { {"ssi-0a_lctn-a7_tron.a7", 0x1000, 0x0000, 0x765e6eba}, {"ssi-0b_lctn-a8_tron.a8", 0x1000, 0x1000, 0x1b90ccdd}, {"ssi-0c_lctn-a9_tron.a9", 0x1000, 0x2000, 0x3a4bc629}, };
 static const arc_rom kChars[] = { {"scpu-bgg_lctn-g3_tron.g3", 0x2000, 0x0000, 0x1a9ed2f5}, {"lscpu-bgh_lctn-g4_tron.g4", 0x2000, 0x2000, 0x3220f974}, };
 static const arc_rom kSprites[] = { {"vga_lctn-e1_tron.e1", 0x2000, 0x0000, 0xbc036d1d}, {"vgb_lctn-dc1_tron.dc1", 0x2000, 0x2000, 0x58ee14d3}, {"vgc_lctn-cb1_tron.cb1", 0x2000, 0x4000, 0x3329f9d4}, {"vgd_lctn-a1_tron.a1", 0x2000, 0x6000, 0x9743f873}, };
-const arc_info arc_game = { "tron", "Tron", "Bally Midway", 1982, W, H, FPS, RATE, kSets,
+const arc_info arc_game = { "tron", "Tron", "Bally Midway", 1982, FW, FH, FPS, RATE, kSets,
                             { "FIRE", NULL, NULL, NULL }, ARC_JOY_8WAY };
 #define CHARS 0x200
 #define SPRITES 0x40
@@ -69,7 +80,7 @@ static const arc_rom kMain[] = { {"sh-pro.00", 0x2000, 0x0000, 0x95e2b800}, {"sh
 static const arc_rom kSnd[] = { {"sh-snd.01", 0x1000, 0x0000, 0x55a297cc}, {"sh-snd.02", 0x1000, 0x1000, 0x46fc31f6}, {"sh-snd.03", 0x1000, 0x2000, 0xb1f4a6a8}, };
 static const arc_rom kChars[] = { {"sh-bg.00", 0x2000, 0x0000, 0x3e2b333c}, {"sh-bg.01", 0x2000, 0x2000, 0xd1d70cc4}, };
 static const arc_rom kSprites[] = { {"sh-fg.00", 0x2000, 0x0000, 0x33f4554e}, {"sh-fg.01", 0x2000, 0x2000, 0xba1a38b4}, {"sh-fg.02", 0x2000, 0x4000, 0x6b57f6da}, {"sh-fg.03", 0x2000, 0x6000, 0x37ea9d07}, };
-const arc_info arc_game = { "shollow", "Satan's Hollow", "Bally Midway", 1982, W, H, FPS, RATE, kSets,
+const arc_info arc_game = { "shollow", "Satan's Hollow", "Bally Midway", 1982, FW, FH, FPS, RATE, kSets,
                             { "FIRE", "SHIELD", NULL, NULL }, ARC_JOY_8WAY };
 #define CHARS 0x200
 #define SPRITES 0x40
@@ -82,7 +93,7 @@ static const arc_rom kMain[] = { {"dmanpg0.bin", 0x2000, 0x0000, 0x3bf3bb1c}, {"
 static const arc_rom kSnd[] = { {"dm-a7.snd", 0x1000, 0x0000, 0xfa982dcc}, {"dm-a8.snd", 0x1000, 0x1000, 0x72839019}, {"dm-a9.snd", 0x1000, 0x2000, 0xad760da7}, {"dm-a10.snd", 0x1000, 0x3000, 0x958c7287}, };
 static const arc_rom kChars[] = { {"dmanbg0.bin", 0x2000, 0x0000, 0x9163007f}, {"dmanbg1.bin", 0x2000, 0x2000, 0x28615c56}, };
 static const arc_rom kSprites[] = { {"dmanfg0.bin", 0x2000, 0x0000, 0x0b1f9f9e}, {"dmanfg1.bin", 0x2000, 0x2000, 0x16aa4b9b}, {"dmanfg2.bin", 0x2000, 0x4000, 0x4a8e76b8}, {"dmanfg3.bin", 0x2000, 0x6000, 0x1f39257e}, };
-const arc_info arc_game = { "domino", "Domino Man", "Bally Midway", 1982, W, H, FPS, RATE, kSets,
+const arc_info arc_game = { "domino", "Domino Man", "Bally Midway", 1982, FW, FH, FPS, RATE, kSets,
                             { "ACTION", NULL, NULL, NULL }, ARC_JOY_8WAY };
 #define CHARS 0x200
 #define SPRITES 0x40
@@ -95,7 +106,7 @@ static const arc_rom kMain[] = { {"wackocpu.2d", 0x2000, 0x0000, 0xc98e29b6}, {"
 static const arc_rom kSnd[] = { {"wackosnd.7a", 0x1000, 0x0000, 0x1a58763f}, {"wackosnd.8a", 0x1000, 0x1000, 0xa4e3c771}, {"wackosnd.9a", 0x1000, 0x2000, 0x155ba3dd}, };
 static const arc_rom kChars[] = { {"wackocpu.3g", 0x2000, 0x0000, 0x33160eb1}, {"wackocpu.4g", 0x2000, 0x2000, 0xdaf37d7c}, };
 static const arc_rom kSprites[] = { {"wackovid.1e", 0x2000, 0x0000, 0xdca59be7}, {"wackovid.1d", 0x2000, 0x2000, 0xa02f1672}, {"wackovid.1b", 0x2000, 0x4000, 0x7d899790}, {"wackovid.1a", 0x2000, 0x6000, 0x080be3ad}, };
-const arc_info arc_game = { "wacko", "Wacko", "Bally Midway", 1982, W, H, FPS, RATE, kSets,
+const arc_info arc_game = { "wacko", "Wacko", "Bally Midway", 1982, FW, FH, FPS, RATE, kSets,
                             { "FIRE", NULL, NULL, NULL }, ARC_JOY_8WAY };
 #define CHARS 0x200
 #define SPRITES 0x40
@@ -108,7 +119,7 @@ static const arc_rom kMain[] = { {"disc_tron_uprt_pg0_10-4-83.1c", 0x4000, 0x000
 static const arc_rom kSnd[] = { {"disc_tron_uprt_snd0_10-4-83.a7", 0x1000, 0x0000, 0x7fb54293}, {"disc_tron_uprt_snd1_10-4-83.a8", 0x1000, 0x1000, 0xedef7326}, {"disc_tron_uprt_snd2_9-22-83.a9", 0x1000, 0x2000, 0xe8ef6519}, {"disc_tron_uprt_snd3_9-22-83.a10", 0x1000, 0x3000, 0x6b5aeb02}, };
 static const arc_rom kChars[] = { {"loc-bg2.6f", 0x2000, 0x0000, 0x40167124}, {"loc-bg1.5f", 0x2000, 0x2000, 0xbb2d7a5d}, };
 static const arc_rom kSprites[] = { {"loc-g.cp4", 0x2000, 0x0000, 0x57a2b1ff}, {"loc-h.cp3", 0x2000, 0x2000, 0x3bb4d475}, {"loc-e.cp6", 0x2000, 0x4000, 0xce957f1a}, {"loc-f.cp5", 0x2000, 0x6000, 0xd26053ce}, {"loc-c.cp8", 0x2000, 0x8000, 0xef45d146}, {"loc-d.cp7", 0x2000, 0xa000, 0x5e8a3ef3}, {"loc-a.cp0", 0x2000, 0xc000, 0xb35f5374}, {"loc-b.cp9", 0x2000, 0xe000, 0x565a5c48}, };
-const arc_info arc_game = { "dotron", "Discs of Tron", "Bally Midway", 1983, W, H, FPS, RATE, kSets,
+const arc_info arc_game = { "dotron", "Discs of Tron", "Bally Midway", 1983, FW, FH, FPS, RATE, kSets,
                             { "FIRE", "AIM", "DEFLECT", NULL }, ARC_JOY_8WAY };
 #define CHARS 0x200
 #define SPRITES 0x80
@@ -121,7 +132,7 @@ static const arc_rom kMain[] = { {"timpg0.bin", 0x4000, 0x0000, 0x377032ab}, {"t
 static const arc_rom kSnd[] = { {"tima7.bin", 0x1000, 0x0000, 0xc615dc3e}, {"tima8.bin", 0x1000, 0x1000, 0x83841c87}, {"tima9.bin", 0x1000, 0x2000, 0x22bcdcd3}, };
 static const arc_rom kChars[] = { {"timbg1.bin", 0x4000, 0x0000, 0xb1cb2651}, {"timbg0.bin", 0x4000, 0x4000, 0x2ae352c4}, };
 static const arc_rom kSprites[] = { {"timfg1.bin", 0x4000, 0x00000, 0x81de4a73}, {"timfg0.bin", 0x4000, 0x04000, 0x7f3a4f59}, {"timfg3.bin", 0x4000, 0x08000, 0x37c03272}, {"timfg2.bin", 0x4000, 0x0c000, 0xe2c2885c}, {"timfg5.bin", 0x4000, 0x10000, 0xeb636216}, {"timfg4.bin", 0x4000, 0x14000, 0xb7105eb7}, {"timfg7.bin", 0x4000, 0x18000, 0xd9c27475}, {"timfg6.bin", 0x4000, 0x1c000, 0x244778e8}, };
-const arc_info arc_game = { "timber", "Timber", "Bally Midway", 1984, W, H, FPS, RATE, kSets,
+const arc_info arc_game = { "timber", "Timber", "Bally Midway", 1984, FW, FH, FPS, RATE, kSets,
                             { "CHOP", "CHOP", NULL, NULL }, ARC_JOY_8WAY };
 #define CHARS 0x400
 #define SPRITES 0x100
@@ -147,11 +158,14 @@ static struct state {
     ay8910 ay0, ay1;
     ctc_ch ctc[4];
     uint8_t ctc_vector;
-    uint8_t mem[0x10000], sound_mem[0x10000], nvram[0x800];
+    // the ROM image (0x10000, 0xff where none) a blob, as the graphics (the
+    // CYD: in the flash); e000-ffff (the RAM there) a copy of it
+    const uint8_t *rom;
+    uint8_t ram[0x2000], sound_rom[0x4000], sound_ram[0x400], nvram[0x800];
     const uint8_t *chars, *sprites;
     uint16_t palette[256];
-    uint16_t *fb;
-    uint8_t prio[512 * 512 / 8];       // Tapper's sprites: a pixel taken (one bit a pixel)
+    arc_fb fb;
+    uint8_t prio[PRIO_N * PRIO_N / 8];  // Tapper's sprites: a pixel taken (one bit a pixel)
     uint8_t in0, in1, in2, in3, dsw, ssio_status, ssio_data[4], ssio_14024;
     int ssio_acc;
     int64_t audio_acc;
@@ -260,18 +274,21 @@ static void set_color(int i, uint16_t v)
 #undef P3
 }
 
+#define RAM(a) M.ram[(a) - 0xe000]
+
 static uint8_t main_read(void *u, uint16_t a)
 {
     (void)u;
 #if TRON_MAP
-    if (a <= 0xbfff) return M.mem[a];
+    if (a <= 0xbfff) return M.rom[a];
     if (a <= 0xdfff) return M.nvram[a & 0x7ff];
-    if ((a & 0xfff) <= 0x7ff) return M.mem[0xe000 + (a & 0x1ff)];
-    return M.mem[0xe800 + (a & 0x7ff)];
+    if ((a & 0xfff) <= 0x7ff) return RAM(0xe000 + (a & 0x1ff));
+    return RAM(0xe800 + (a & 0x7ff));
 #else
-    if (a <= 0xdfff || (a >= 0xf000 && a <= 0xf7ff)) return M.mem[a];
+    if (a <= 0xdfff) return M.rom[a];
+    if (a >= 0xf000 && a <= 0xf7ff) return RAM(a);
     if (a >= 0xe000 && a <= 0xe7ff) return M.nvram[a & 0x7ff];
-    if (a >= 0xe800 && a <= 0xebff) return M.mem[0xe800 + (a & 0x1ff)];
+    if (a >= 0xe800 && a <= 0xebff) return RAM(0xe800 + (a & 0x1ff));
     return 0xff;
 #endif
 }
@@ -282,16 +299,16 @@ static void main_write(void *u, uint16_t a, uint8_t v)
 #if TRON_MAP
     if (a <= 0xbfff) return;
     if (a <= 0xdfff) M.nvram[a & 0x7ff] = v;
-    else if ((a & 0xfff) <= 0x7ff) M.mem[0xe000 + (a & 0x1ff)] = v;
+    else if ((a & 0xfff) <= 0x7ff) RAM(0xe000 + (a & 0x1ff)) = v;
     else {
-        M.mem[0xe800 + (a & 0x7ff)] = v;
+        RAM(0xe800 + (a & 0x7ff)) = v;
         if ((a & 0x780) == 0x780) set_color((a & 0x7f) >> 1, (uint16_t)(v | ((a & 1) << 8)));
     }
 #else
     if (a <= 0xdfff) return;
     if (a <= 0xe7ff) M.nvram[a & 0x7ff] = v;
-    else if (a >= 0xe800 && a <= 0xebff) M.mem[0xe800 + (a & 0x1ff)] = v;
-    else if (a >= 0xf000 && a <= 0xf7ff) M.mem[a] = v;
+    else if (a >= 0xe800 && a <= 0xebff) RAM(0xe800 + (a & 0x1ff)) = v;
+    else if (a >= 0xf000 && a <= 0xf7ff) RAM(a) = v;
     else if (a >= 0xf800) set_color((a & 0x7f) >> 1, (uint16_t)(v | ((a & 1) << 8)));
 #endif
 }
@@ -341,8 +358,8 @@ static void main_cycles(void *u, int c)
 static uint8_t sound_read(void *u, uint16_t a)
 {
     (void)u;
-    if (a <= 0x3fff) return M.sound_mem[a];
-    if (a >= 0x8000 && a <= 0x8fff) return M.sound_mem[0x8000 | (a & 0x3ff)];
+    if (a <= 0x3fff) return M.sound_rom[a];
+    if (a >= 0x8000 && a <= 0x8fff) return M.sound_ram[a & 0x3ff];
     if (a >= 0x9000 && a <= 0x9fff) return M.ssio_data[a & 3];
     if (a >= 0xa000 && a <= 0xafff && (a & 3) == 1) return ay8910_data_r(&M.ay0);
     if (a >= 0xb000 && a <= 0xbfff && (a & 3) == 1) return ay8910_data_r(&M.ay1);
@@ -357,7 +374,7 @@ static void sound_write(void *u, uint16_t a, uint8_t v)
 {
     (void)u;
     if (a <= 0x3fff) return;
-    if (a >= 0x8000 && a <= 0x8fff) M.sound_mem[0x8000 | (a & 0x3ff)] = v;
+    if (a >= 0x8000 && a <= 0x8fff) M.sound_ram[a & 0x3ff] = v;
     else if (a >= 0xa000 && a <= 0xafff) {
         if ((a & 3) == 0) ay8910_address_w(&M.ay0, v);
         if ((a & 3) == 2) ay8910_data_w(&M.ay0, v);
@@ -380,12 +397,25 @@ static int kSprY[32];
 static const arc_layout kCharL = { 16, 16, CHARS, 4, 128, false, false, false, {CHARS * 128, CHARS * 128 + 1, 0, 1}, kCharX, kCharY };
 static const arc_layout kSprL = { 32, 32, SPRITES, 4, 1024, false, false, false, {0, 1, 2, 3}, kSprX, kSprY };
 
+// (x, y) as drawn: kept? (ARC_SMALL: the even rows and columns of the picture)
+static inline bool keep(int x, int y)
+{
+#if !ARC_SMALL
+    (void)x, (void)y;
+    return true;
+#elif defined(ROT90)
+    return !(x & 1) && !((SH - 1 - y) & 1);
+#else
+    return !((x | y) & 1);
+#endif
+}
+
 static inline void put(int x, int y, uint16_t c)
 {
 #ifdef ROT90
-    M.fb[x * W + (SH - 1 - y)] = c;
+    arc_fb_row(&M.fb, x * FH / H)[(SH - 1 - y) * FW / W] = c;
 #else
-    M.fb[y * W + x] = c;
+    arc_fb_row(&M.fb, y * FH / H)[x * FW / W] = c;
 #endif
 }
 
@@ -401,7 +431,7 @@ static void update_video(void)
     const int tbase = 0xf000, flipx_bit = 0x400, flipy_bit = 0x800, color_shift = 12;
 #endif
     for (int f = 0; f < 0x3c0; f++) {   // 32 x 30 tiles of 16x16
-        const uint16_t attr = (uint16_t)(M.mem[tbase + f * 2] | (M.mem[tbase + 1 + f * 2] << 8));
+        const uint16_t attr = (uint16_t)(RAM(tbase + f * 2) | (RAM(tbase + 1 + f * 2) << 8));
         const int tx = f & 0x1f, ty = f >> 5, pal = ((attr >> color_shift) & 3) << 4, code = attr & 0x3ff;
 #if TRON_MAP
         tprio[ty * 32 + tx] = (uint8_t)(attr >> 14);
@@ -409,19 +439,21 @@ static void update_video(void)
         const bool fx = (attr & flipx_bit) != 0, fy = (attr & flipy_bit) != 0;
         for (int y = 0; y < 16; y++)
             for (int x = 0; x < 16; x++)
-                put(tx * 16 + x, ty * 16 + y, M.palette[(pal + char_px(code, fx ? 15 - x : x, fy ? 15 - y : y)) & 0xff]);
+                if (keep(tx * 16 + x, ty * 16 + y))
+                    put(tx * 16 + x, ty * 16 + y, M.palette[(pal + char_px(code, fx ? 15 - x : x, fy ? 15 - y : y)) & 0xff]);
     }
 #if TRON_MAP
     for (int f = 0; f < 0x80; f++) {
         const int base = 0xe000 + f * 4;
-        const int sx = ((M.mem[base + 2] - 4) * 2) & 0x1ff, sy = ((240 - M.mem[base]) * 2) & 0x1ff;
-        const uint8_t attr = M.mem[base + 1];
+        const int sx = ((RAM(base + 2) - 4) * 2) & 0x1ff, sy = ((240 - RAM(base)) * 2) & 0x1ff;
+        const uint8_t attr = RAM(base + 1);
         const int code = attr % SPRITES;
         const bool fy = (attr & 0x80) != 0, fx = (attr & 0x40) != 0;
         for (int y = 0; y < 32; y++) {
             const int dy = (sy + y) & 0x1ff;
             for (int x = 0; x < 32; x++) {
                 const int dx = (sx + x) & 0x1ff;
+                if (dx >= SW || dy >= SH || !keep(dx, dy)) continue;
                 const uint8_t pen = (uint8_t)((tprio[((dy / 16) & 0x1f) * 32 + ((dx / 16) & 0x1f)] << 4) | spr_px(code, fx ? 31 - x : x, fy ? 31 - y : y));
                 if ((pen & 7) == 0) continue;
                 if (dx < SW && dy < SH) put(dx, dy, M.palette[pen]);
@@ -432,14 +464,19 @@ static void update_video(void)
     memset(M.prio, 0, sizeof M.prio);
     for (int f = 0x7f; f >= 0; f--) {
         const int base = 0xe800 + f * 4;
-        const int sx = ((M.mem[base + 3] - 3) * 2) & 0x1ff, sy = ((241 - M.mem[base]) * 2) & 0x1ff;
-        const uint8_t attr = M.mem[base + 1];
-        const int code = (M.mem[base + 2] + ((attr & 8) << 5)) % SPRITES, color = ((~attr) & 3) << 4;
+        const int sx = ((RAM(base + 3) - 3) * 2) & 0x1ff, sy = ((241 - RAM(base)) * 2) & 0x1ff;
+        const uint8_t attr = RAM(base + 1);
+        const int code = (RAM(base + 2) + ((attr & 8) << 5)) % SPRITES, color = ((~attr) & 3) << 4;
         const bool fx = (attr & 0x10) != 0, fy = (attr & 0x20) != 0;
         for (int y = 0; y < 32; y++) {
             const int dy = (sy + y) & 0x1ff;
             for (int x = 0; x < 32; x++) {
-                const int dx = (sx + x) & 0x1ff, k = dx * 512 + dy;
+                const int dx = (sx + x) & 0x1ff;
+#if ARC_SMALL
+                // (only the pixels kept: a pixel's priority is its own)
+                if (dx >= SW || dy >= SH || !keep(dx, dy)) continue;
+#endif
+                const int k = (dx * PRIO_N / 512) * PRIO_N + dy * PRIO_N / 512;
                 if (M.prio[k >> 3] & (1 << (k & 7))) continue;
                 const unsigned pen = spr_px(code, fx ? 31 - x : x, fy ? 31 - y : y);
                 if ((pen & 0x0f) == 0) continue;
@@ -452,14 +489,19 @@ static void update_video(void)
 #endif
 }
 
+static const uint16_t *frame_row(int y) { return arc_fb_row(&M.fb, y); }
+
 bool arc_init(void)
 {
-    if (!(M_ = (struct state *)calloc(1, sizeof(struct state))) || !(M.fb = (uint16_t *)calloc(W * H, 2))) return false;
-    memset(M.mem, 0xff, 0x10000);
-    memset(M.sound_mem, 0xff, 0x4000);
-    if (!ARC_LOAD(kMain, M.mem, 0x10000) || !ARC_LOAD(kSnd, M.sound_mem, 0x4000) ||
+    if (!(M_ = (struct state *)calloc(1, sizeof(struct state)))) return false;
+    memset(M.sound_rom, 0xff, sizeof M.sound_rom);
+    if (!(M.rom = ARC_ROM_BLOB_FILL("main", kMain, 0x10000, 0xff)) || !ARC_LOAD(kSnd, M.sound_rom, 0x4000) ||
         !(M.chars = ARC_ROM_BLOB("chars", kChars, CHAR_BYTES)) || !(M.sprites = ARC_ROM_BLOB("sprites", kSprites, SPRITE_BYTES)))
         return false;
+    memcpy(M.ram, M.rom + 0xe000, sizeof M.ram);
+    // the picture last (the ROMs' buffers gone by then: the CYD's heap)
+    if (!arc_fb_init(&M.fb, FW, FH)) return false;
+    arc_frame_row_hook = frame_row;
     // (dsp-cpp: the ROM image of 0x10000 bytes over the whole space, 0xff where none)
     const int bank = SPRITES * 32 * 32;
     for (int i = 0; i < 4; i++) {
@@ -483,6 +525,9 @@ bool arc_init(void)
     zd_init(&M.sound);
     ay8910_init(&M.ay0, SOUND_CLOCK, RATE);
     ay8910_init(&M.ay1, SOUND_CLOCK, RATE);
+    // (the default gain gives a chip up to ~49000: two at 0.66 stay within 16 bits)
+    ay8910_set_amplitude(&M.ay0, 0.66f);
+    ay8910_set_amplitude(&M.ay1, 0.66f);
     M.dsw = DSW;
     arc_reset();
     return true;
@@ -505,7 +550,7 @@ void arc_reset(void)
     M.ssio_acc = 0;
     M.audio_acc = 0;
     memset(M.palette, 0, sizeof M.palette);
-    for (int i = 0; i < W * H; i++) M.fb[i] = 0;
+    for (int y = 0; y < FH; y++) memset(arc_fb_row(&M.fb, y), 0, FW * 2);
 }
 
 int arc_run_frame(const int16_t **audio)
@@ -515,7 +560,7 @@ int arc_run_frame(const int16_t **audio)
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 0) {
             ctc_pulse(2);
-            update_video();
+            arc_draw_begin(), update_video(), arc_draw_end();
             ctc_pulse(3);
         } else if (line == 240) ctc_pulse(2);
         for (int left = ml; left > 0;) {
@@ -539,7 +584,7 @@ int arc_run_frame(const int16_t **audio)
     return M.naudio;
 }
 
-const uint16_t *arc_frame(void) { return M.fb; }
+const uint16_t *arc_frame(void) { return arc_fb_whole(&M.fb); }
 
 static uint8_t axis(bool neg, bool pos) { return neg && !pos ? 0x00 : pos && !neg ? 0xff : 0x80; }
 
