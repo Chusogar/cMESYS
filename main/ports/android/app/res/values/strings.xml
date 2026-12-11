@@ -14,8 +14,8 @@
     <string name="pc_input">Teclado y mandos</string>
     <string name="pref_kb_start">Mostrar el teclado al empezar</string>
     <string name="pref_kb_overlay">Teclado superpuesto a la imagen</string>
-    <string name="pref_kb_overlay_sum">En horizontal, el teclado translúcido sobre la imagen; si no, la imagen va encima del teclado</string>
-    <string name="pref_kb_alpha">Opacidad del teclado</string>
+    <string name="pref_kb_overlay_sum">En horizontal, la imagen a toda la pantalla y el teclado semitransparente encima; si no, la imagen va encima del teclado</string>
+    <string name="pref_kb_alpha">Opacidad del teclado superpuesto</string>
     <string name="pref_haptic">Vibración al pulsar</string>
     <string name="pref_pad">Mando / cruceta</string>
     <string name="pc_sound">Sonido</string>

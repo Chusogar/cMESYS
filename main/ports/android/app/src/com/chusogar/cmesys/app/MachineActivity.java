@@ -257,7 +257,6 @@ public final class MachineActivity extends Activity implements KeyboardView.List
         view.setSmooth(prefs.getBoolean("smooth", true));
         view.setOverlay(prefs.getBoolean("show_fps", false), prefs.getBoolean("show_leds", true));
         keyboard.setHaptic(prefs.getBoolean("haptic", true));
-        keyboard.setAlpha(Integer.parseInt(prefs.getString("keyboard_alpha", "85")) / 100f);
         cornerButtons.setVisibility(prefs.getBoolean("corner_buttons", true) ? View.VISIBLE : View.GONE);
         emu.setSound(prefs.getBoolean("sound", true));
         padActions = machine.padActions(prefs.getString("pad", machine.defaultPad()));
@@ -272,10 +271,14 @@ public final class MachineActivity extends Activity implements KeyboardView.List
         updateInset();
     }
 
-    /** Portrait, or the overlay setting off: the picture goes above the keyboard. */
+    /** Landscape (unless the setting is off): the picture fills the screen, as the
+     *  arcades', and the keyboard lies over it, see-through. Portrait: the picture
+     *  goes above the keyboard, which is then opaque. */
     private void updateInset() {
         boolean portrait = getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
-        boolean overlay = !portrait && prefs.getBoolean("keyboard_overlay", false);
+        boolean overlay = !portrait && prefs.getBoolean("kb_overlay_land", true);
+        keyboard.setOverlay(overlay);
+        keyboard.setAlpha(overlay ? Integer.parseInt(prefs.getString("kb_alpha_land", "50")) / 100f : 1f);
         view.setBottomInset(keyboardShown && !overlay ? keyboard.getHeight() : 0);
     }
 

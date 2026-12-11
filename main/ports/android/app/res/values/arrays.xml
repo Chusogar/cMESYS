@@ -13,12 +13,14 @@
         <item>integer</item>
     </string-array>
     <string-array name="alpha_entries">
+        <item>35 %</item>
         <item>50 %</item>
         <item>70 %</item>
         <item>85 %</item>
         <item>100 %</item>
     </string-array>
     <string-array name="alpha_values">
+        <item>35</item>
         <item>50</item>
         <item>70</item>
         <item>85</item>

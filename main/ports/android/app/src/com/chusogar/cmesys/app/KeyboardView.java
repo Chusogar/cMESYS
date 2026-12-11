@@ -301,9 +301,18 @@ final class KeyboardView extends View {
         return 0;
     }
 
+    /** Over the picture: no backdrop of its own, the picture shows through. */
+    private boolean overlay;
+
+    public void setOverlay(boolean on) {
+        if (overlay == on) return;
+        overlay = on;
+        invalidate();
+    }
+
     @Override
     protected void onDraw(Canvas c) {
-        c.drawColor(Color.argb(200, 8, 8, 12));
+        if (!overlay) c.drawColor(Color.argb(200, 8, 8, 12));
         map(0, 0, picW, picH, dst);
         c.drawBitmap(photo, null, dst, pic);
         for (Key k : keys) {
