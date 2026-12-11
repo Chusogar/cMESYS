@@ -277,7 +277,7 @@ int arc_run_frame(const int16_t **audio)
     const int samples = (int)((double)RATE / FPS + 0.5);
     for (int i = 0; i < samples; i++) {
         int32_t s = ym2203d_update(&G.ym0) + ym2203d_update(&G.ym1);
-        G.audio[i] = arc_clamp16(s * 8);
+        G.audio[i] = arc_clamp16(s / 2);            // (x8 saturated: the two YM2203s are full scale already)
     }
     G.naudio = samples;
     if (audio) *audio = G.audio;

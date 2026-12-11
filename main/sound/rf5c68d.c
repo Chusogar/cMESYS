@@ -74,10 +74,12 @@ static void chip_sample(rf5c68d *r, int32_t *left, int32_t *right)
             *right -= (s * rv) >> 5;
         }
     }
-    *left <<= 6;
-    *right <<= 6;
+    // clamped, and only 10 bits out (MAME's rf5c68: & ~0x3f; it was shifted
+    // up 6 more, 64 times too loud, and saturated)
     *left = *left < -32768 ? -32768 : *left > 32767 ? 32767 : *left;
     *right = *right < -32768 ? -32768 : *right > 32767 ? 32767 : *right;
+    *left &= ~0x3f;
+    *right &= ~0x3f;
 }
 
 int32_t rf5c68d_update(rf5c68d *r)
