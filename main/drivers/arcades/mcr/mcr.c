@@ -44,7 +44,9 @@
 #define FH H
 #endif
 #define PRIO_N (512 * FW / W)
-#define SSIO_PERIOD (160 * 2 * 16 * 10)
+// the 14024 counter is clocked at 16 MHz / 2 / 16 / 10 (50 kHz): every 40
+// cycles of the 2 MHz sound CPU (its bit 6 is the IRQ: ~390 Hz)
+#define SSIO_PERIOD (SOUND_CLOCK / (16000000 / (2 * 16 * 10)))
 
 #if ARC_VARIANT == 0
 static const char *const kSets[] = { "tapper", NULL };
@@ -523,6 +525,9 @@ bool arc_init(void)
     zd_init(&M.sound);
     ay8910_init(&M.ay0, SOUND_CLOCK, RATE);
     ay8910_init(&M.ay1, SOUND_CLOCK, RATE);
+    // (the default gain gives a chip up to ~49000: two at 0.66 stay within 16 bits)
+    ay8910_set_amplitude(&M.ay0, 0.66f);
+    ay8910_set_amplitude(&M.ay1, 0.66f);
     M.dsw = DSW;
     arc_reset();
     return true;
