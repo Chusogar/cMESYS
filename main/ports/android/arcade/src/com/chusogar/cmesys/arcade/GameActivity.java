@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -67,6 +68,7 @@ public final class GameActivity extends Activity implements ControlsView.Listene
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs = ArcadeSettings.prefs(this);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);    // (the volume keys: the game's sound)
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);

@@ -212,16 +212,35 @@ final class Native {
         return q < 0 ? 0 : (int) Math.min(q, Integer.MAX_VALUE);
     }
 
-    /** The game's samples of a frame (rate: what onOpen returned). */
+    /** The game's samples of a frame (rate: what onOpen returned).
+     *  A stream track only starts once its buffer is full (its start
+     *  threshold): until the playback head moves nothing is dropped, so the
+     *  buffer fills (the write blocks when it is) and the sound starts. */
     static void onAudio(short[] s, int n) {
         if (track == null || !sound || turboOn || n <= 0) return;
-        if (playing && queued() + n > cap) return;          // far ahead: dropped (as the desktop)
-        track.write(s, 0, n);
-        written += n;
+        boolean started = playing && track.getPlaybackHeadPosition() != 0;
+        if (started && queued() + n > cap) return;          // far ahead: dropped (as the desktop)
+        int w = track.write(s, 0, n);
+        if (w < 0) {                                        // the track was lost (the audio server, a route change)
+            reopenTrack();
+            return;
+        }
+        written += w;
         if (!playing && written >= target) {                // a little queued before playing
             track.play();
             playing = true;
+        } else if (playing && track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
+            track.play();                                   // (stopped by the system: again)
         }
+    }
+
+    private static void reopenTrack() {
+        int r = rate;
+        if (track != null) track.release();
+        track = null;
+        playing = false;
+        written = 0;
+        if (!openTrack(r)) track = null;
     }
 
     private static void stopSound() {
