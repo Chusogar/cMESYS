@@ -150,6 +150,13 @@ abstract class Machine {
      *  NONE: it opens the menu. */
     int padStart() { return NONE; }
 
+    /** The pad mode the joystick swap goes to (the C64's ports 1 / 2), or null:
+     *  no swap on this machine. */
+    String padSwap(String mode) { return null; }
+
+    /** The port a pad mode is on, for the swap button and its note ("1", "2"). */
+    String padPort(String mode) { return ""; }
+
     /** The machine's keys for an Android key code (a physical keyboard), or null. */
     int[] keys(int keyCode) {
         return keymap.get(keyCode);

@@ -55,6 +55,8 @@ public final class MachineActivity extends Activity implements KeyboardView.List
     private Emulator emu;
     private ScreenView view;
     private KeyboardView keyboard;
+    private JoystickView joystick;
+    private boolean joystickShown;
     private SoftMenu menu;
     private FrameLayout root;
     private LinearLayout cornerButtons;
@@ -90,6 +92,18 @@ public final class MachineActivity extends Activity implements KeyboardView.List
         keyboard.setVisibility(View.GONE);
         root.addView(keyboard, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        // The on-screen joystick (as a game pad: the machine's padActions)
+        joystick = new JoystickView(this);
+        joystick.setVisibility(View.GONE);
+        joystick.setListener(new JoystickView.Listener() {
+            @Override public void onPad(int button, boolean down) {
+                if (padActions != null) padAction(padActions[button], down);
+            }
+
+            @Override public void onSwap() { swapJoystick(); }
+        });
+        root.addView(joystick, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         keyboard.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 updateInset();
@@ -99,6 +113,9 @@ public final class MachineActivity extends Activity implements KeyboardView.List
         // The corner buttons: the keyboard and the menu (as Hataroid's on-screen icons)
         cornerButtons = new LinearLayout(this);
         cornerButtons.setOrientation(LinearLayout.HORIZONTAL);
+        cornerButtons.addView(cornerButton(R.drawable.ic_joystick, new View.OnClickListener() {
+            @Override public void onClick(View v) { setJoystickShown(!joystickShown); }
+        }));
         cornerButtons.addView(cornerButton(R.drawable.ic_keyboard, new View.OnClickListener() {
             @Override public void onClick(View v) { setKeyboardShown(!keyboardShown); }
         }));
@@ -126,6 +143,7 @@ public final class MachineActivity extends Activity implements KeyboardView.List
         emu.start();
         startMachine(state == null && !opening(getIntent()));
         setKeyboardShown(prefs.getBoolean("keyboard_start", true));
+        if (prefs.getBoolean("joystick_shown", false)) setJoystickShown(true);
         if (state == null) openIntent(getIntent());
     }
 
@@ -172,6 +190,7 @@ public final class MachineActivity extends Activity implements KeyboardView.List
     protected void onPause() {
         super.onPause();
         keyboard.releaseAll();
+        joystick.releaseAll();
         emu.releaseAll();
         emu.setSuspended(true);
     }
@@ -260,15 +279,43 @@ public final class MachineActivity extends Activity implements KeyboardView.List
         cornerButtons.setVisibility(prefs.getBoolean("corner_buttons", true) ? View.VISIBLE : View.GONE);
         emu.setSound(prefs.getBoolean("sound", true));
         padActions = machine.padActions(prefs.getString("pad", machine.defaultPad()));
+        updateSwapLabel();
         updateInset();
     }
 
     // --- keyboard -----------------------------------------------------------
     private void setKeyboardShown(boolean shown) {
+        if (shown && joystickShown) setJoystickShown(false);   // (one or the other)
         keyboardShown = shown;
         if (!shown) keyboard.releaseAll();
         keyboard.setVisibility(shown ? View.VISIBLE : View.GONE);
         updateInset();
+    }
+
+    // --- the on-screen joystick ----------------------------------------------------
+    private void setJoystickShown(boolean shown) {
+        if (shown && keyboardShown) setKeyboardShown(false);   // (one or the other)
+        joystickShown = shown;
+        if (!shown) joystick.releaseAll();
+        joystick.setVisibility(shown ? View.VISIBLE : View.GONE);
+        prefs.edit().putBoolean("joystick_shown", shown).apply();
+    }
+
+    /** The C64's joystick port 1 <-> 2 (the setting "pad", for pads too). */
+    private void swapJoystick() {
+        String other = machine.padSwap(prefs.getString("pad", machine.defaultPad()));
+        if (other == null) return;
+        joystick.releaseAll();
+        emu.releaseAll();
+        prefs.edit().putString("pad", other).apply();
+        padActions = machine.padActions(other);
+        updateSwapLabel();
+        toast("Joystick en el puerto " + machine.padPort(other));
+    }
+
+    private void updateSwapLabel() {
+        String mode = prefs.getString("pad", machine.defaultPad());
+        joystick.setSwapLabel(machine.padSwap(mode) == null ? null : machine.padPort(mode) + "⇄");
     }
 
     /** Landscape (unless the setting is off): the picture fills the screen, as the
@@ -375,6 +422,7 @@ public final class MachineActivity extends Activity implements KeyboardView.List
     private void showMenu() {
         if (menu.isShowing()) return;
         keyboard.releaseAll();
+        joystick.releaseAll();
         emu.releaseAll();
         menuPausedIt = true;
         emu.setSuspended(true);       // (as Hataroid: the machine waits while the menu is open)
@@ -406,6 +454,16 @@ public final class MachineActivity extends Activity implements KeyboardView.List
         items.add(item(R.drawable.ic_keyboard, "Teclado", new Runnable() {
             @Override public void run() { setKeyboardShown(!keyboardShown); }
         }));
+        items.add(item(R.drawable.ic_joystick, "Joystick", new Runnable() {
+            @Override public void run() { setJoystickShown(!joystickShown); }
+        }));
+        final String padMode = prefs.getString("pad", machine.defaultPad());
+        if (machine.padSwap(padMode) != null) {
+            items.add(item(R.drawable.ic_swap, "Joystick " + machine.padPort(padMode) + " ⇄ "
+                    + machine.padPort(machine.padSwap(padMode)), new Runnable() {
+                @Override public void run() { swapJoystick(); }
+            }));
+        }
         items.add(item(emu.isTurbo() ? R.drawable.ic_turbo : R.drawable.ic_speed,
                 emu.isTurbo() ? "Turbo" : "Velocidad normal", new Runnable() {
                     @Override public void run() {

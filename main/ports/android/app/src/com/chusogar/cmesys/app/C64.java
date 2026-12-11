@@ -123,6 +123,11 @@ final class C64 extends Machine {
 
     @Override String defaultPad() { return "joy2"; }
 
+    // the joystick in port 1 or 2: the C64's games use either (the swap in the menu)
+    @Override String padSwap(String mode) { return "joy1".equals(mode) ? "joy2" : "joy1"; }
+
+    @Override String padPort(String mode) { return "joy1".equals(mode) ? "1" : "2"; }
+
     @Override
     int[] padActions(String mode) {
         int port = "joy1".equals(mode) ? 1 : 2;
