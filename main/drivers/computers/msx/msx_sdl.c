@@ -110,7 +110,7 @@ int main(int argc, char **argv)
                       { "Open media file", "Eject cartridge", "Close menu" },
 #endif
                       0, 3, false, "", "" };
-    if (argc > 1) apply_path(argv[1]);
+    if (argc > 1) apply_path(comp_arg(argv[1]));
 
     sdl_port_cfg cfg = { title(), MSX_PIC_W, MSX_PIC_H, 2, MSX_AUDIO_RATE, msx_fps(m), true };
     if (!sdl_port_open(&cfg)) return 1;

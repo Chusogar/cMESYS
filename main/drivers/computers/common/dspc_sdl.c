@@ -100,7 +100,7 @@ int main(int argc, char **argv)
     sdl_port_cfg cfg = { dspc_machine.title, W, H, dspc_machine.w < 400 ? 2 : 1, dspc_machine.rate, dspc_machine.fps,
                          true };
     if (!sdl_port_open(&cfg)) return 1;
-    if (argc > 1) load_path(argv[1]);
+    if (argc > 1) load_path(comp_arg(argv[1]));
     set_title();
     if (has_media) comp_web_setup(dspc_machine.title, dspc_machine.accept);
 

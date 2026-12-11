@@ -97,7 +97,7 @@ int main(int argc, char **argv)
                       { "Open a disk (floppy or SCSI)", "Eject the floppy", "Restart", "Close menu" },
 #endif
                       0, 4, false, "", "" };
-    for (int i = 1; i < argc; i++) apply_path(argv[i]);
+    for (int i = 1; i < argc; i++) apply_path(comp_arg(argv[i]));
 
     sdl_port_cfg cfg = { "Macintosh Plus", MACPLUS_W, MACPLUS_H, 1, MACPLUS_AUDIO_RATE, MACPLUS_FPS, true };
     if (!sdl_port_open(&cfg)) return 1;

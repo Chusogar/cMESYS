@@ -98,7 +98,7 @@ int main(int argc, char **argv)
                       { "Open media file", "Tape play / stop", "Close menu" },
 #endif
                       0, 3, false, "", "" };
-    if (argc > 1) apply_path(argv[1]);
+    if (argc > 1) apply_path(comp_arg(argv[1]));
 
     sdl_port_cfg cfg = { "Commodore 64", C64_PIC_W, C64_PIC_H, 2, C64_AUDIO_RATE, C64_FPS, true };
     if (!sdl_port_open(&cfg)) return 1;

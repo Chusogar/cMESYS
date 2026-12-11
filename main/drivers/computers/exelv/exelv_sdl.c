@@ -138,7 +138,7 @@ int main(int argc, char **argv)
                       "*.bin *.BIN *.rom *.ROM *.k7 *.K7 *.wav *.WAV *.zip *.ZIP",
                       { "Cartridge or cassette", "Play / stop the cassette", "Take them out", "Reset" },
                       0, 4, false, "", "" };
-    for (int i = 1; i < argc; i++) apply_path(argv[i]);
+    for (int i = 1; i < argc; i++) apply_path(comp_arg(argv[i]));
     sdl_port_cfg cfg = { EXELV_MODEL ? "EXELTEL" : "EXL-100", FW, FH, 1, EXELV_AUDIO_RATE, exelv_fps(), true };
     if (!sdl_port_open(&cfg)) return 1;
     set_title();

@@ -204,7 +204,7 @@ int main(int argc, char **argv)
             }
             kick = kick_file;
         } else if (nd < AMIGA_DRIVES) {
-            disks[nd++] = argv[i];
+            disks[nd++] = comp_arg(argv[i]);
         }
     }
     if (!kick) {                          // not built in: from storage (romfs), or --kick

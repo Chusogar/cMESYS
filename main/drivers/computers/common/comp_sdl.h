@@ -157,6 +157,16 @@ static char *comp_next_drop(comp_menu *mm)
     return NULL;
 }
 
+// A file given on the command line: a .zip gives its first media file (the
+// window not open yet: the rest listed); kept for the run
+static const char *comp_arg(const char *path)
+{
+    char why[128];
+    char *r = comp_zip_resolve(path, NULL, NULL, 0, 0, why, sizeof why);
+    if (why[0]) printf("%s\n", why);
+    return r ? r : path;
+}
+
 static const char *comp_basename(const char *path)
 {
     const char *base = path;

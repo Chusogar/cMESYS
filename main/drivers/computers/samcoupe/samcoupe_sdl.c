@@ -135,7 +135,7 @@ int main(int argc, char **argv)
                       0, 6, false, "", "" };
     int drive = 0;
     for (int i = 1; i < argc; i++) {
-        apply_path(argv[i], drive);
+        apply_path(comp_arg(argv[i]), drive);
         if (!samcoupe_is_tape(argv[i]) && drive == 0) drive = 1;
     }
     if (samcoupe_disk_inserted(0)) samcoupe_boot();

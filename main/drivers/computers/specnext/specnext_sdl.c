@@ -102,7 +102,7 @@ int main(int argc, char **argv)
                       { "Open an SD card image or a .nex", "Take the SD card out", "Power off and on", "Close menu" },
 #endif
                       0, 4, false, "", "" };
-    for (int i = 1; i < argc; i++) apply_path(argv[i]);
+    for (int i = 1; i < argc; i++) apply_path(comp_arg(argv[i]));
 
     sdl_port_cfg cfg = { "ZX Spectrum Next", SN_W, SN_H * 2, 1, SN_AUDIO_RATE, specnext_fps(), true };
     if (!sdl_port_open(&cfg)) return 1;

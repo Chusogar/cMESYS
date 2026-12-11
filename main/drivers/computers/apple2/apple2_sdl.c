@@ -108,7 +108,7 @@ int main(int argc, char **argv)
                       { "Open a disk image", "Eject the disk", "Close menu" },
 #endif
                       0, 3, false, "", "" };
-    if (argc > 1) apply_path(argv[1]);
+    if (argc > 1) apply_path(comp_arg(argv[1]));
 
     sdl_port_cfg cfg = { apple2_title(A2_MODEL), A2_W, A2_H * 2, 1, A2_AUDIO_RATE, A2_FPS, true };
     if (!sdl_port_open(&cfg)) return 1;

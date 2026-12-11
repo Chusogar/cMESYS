@@ -101,7 +101,7 @@ int main(int argc, char **argv)
                       { "Open a SCSI disk image", "Detach the disk", "Restart", "Close menu" },
 #endif
                       0, 4, false, "", "" };
-    for (int i = 1; i < argc; i++) apply_path(argv[i]);
+    for (int i = 1; i < argc; i++) apply_path(comp_arg(argv[i]));
 
     sdl_port_cfg cfg = { "Macintosh II", MACII_W, MACII_H, 1, MACII_AUDIO_RATE, MACII_FPS, true };
     if (!sdl_port_open(&cfg)) return 1;

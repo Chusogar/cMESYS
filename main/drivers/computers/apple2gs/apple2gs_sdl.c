@@ -108,7 +108,7 @@ int main(int argc, char **argv)
                       { "Open the boot disk", "Add a disk (next unit)", "Eject all", "Close menu" },
 #endif
                       0, 4, false, "", "" };
-    for (int i = 1; i < argc; i++) apply_path(argv[i], i == 1);
+    for (int i = 1; i < argc; i++) apply_path(comp_arg(argv[i]), i == 1);
 
     sdl_port_cfg cfg = { "Apple IIGS", A2GS_W, A2GS_H * 2, 1, A2GS_AUDIO_RATE, A2GS_FPS, true };
     if (!sdl_port_open(&cfg)) return 1;

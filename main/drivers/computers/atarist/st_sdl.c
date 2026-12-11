@@ -192,7 +192,7 @@ int main(int argc, char **argv)
             }
             tos = t;
         } else if (nd < ST_DRIVES) {
-            disks[nd++] = argv[i];
+            disks[nd++] = comp_arg(argv[i]);
         }
     }
     if (!tos) {                         // not built in: from storage (romfs), or --tos

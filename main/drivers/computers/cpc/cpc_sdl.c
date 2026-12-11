@@ -108,7 +108,7 @@ int main(int argc, char **argv)
                       { "Open media file", "Tape play / stop", "Close menu" },
 #endif
                       0, 3, false, "", "" };
-    if (file) apply_path(file);
+    if (file) apply_path(comp_arg(file));
 
     sdl_port_cfg cfg = { cpc_title(model), CPC_PIC_W, CPC_PIC_H, 2, CPC_AUDIO_RATE, CPC_FPS, true };
     if (!sdl_port_open(&cfg)) return 1;

@@ -186,7 +186,7 @@ static char *comp_zip_extract(const uint8_t *d, size_t n, const comp_zent *e)
     if (!b) return NULL;
     char dir[600], name[200], *path = NULL;
     comp_zip_dir(dir, sizeof dir);
-    snprintf(name, sizeof name, "%s", comp_zip_base(e->name));
+    snprintf(name, sizeof name, "%.199s", comp_zip_base(e->name));
     for (char *c = name; *c; c++)
         if (strchr(":*?\"<>|", *c) || (unsigned char)*c < 32) *c = '_';
     const size_t pl = strlen(dir) + strlen(name) + 2;
@@ -359,13 +359,13 @@ static char *comp_zip_resolve(const char *path, const char *filter, uint32_t *rg
     size_t n = 0;
     uint8_t *d = comp_zip_read_file(path, &n);
     if (!d) {
-        if (msg) snprintf(msg, msgn, "Cannot read %s", comp_zip_base(path));
+        if (msg) snprintf(msg, msgn, "Cannot read %.100s", comp_zip_base(path));
         return NULL;
     }
     static comp_zent e[COMP_ZIP_MAX];
     const int k = comp_zip_list(d, n, filter, e, COMP_ZIP_MAX);
     if (k == 0) {
-        if (msg) snprintf(msg, msgn, "No media in %s", comp_zip_base(path));
+        if (msg) snprintf(msg, msgn, "No media in %.100s", comp_zip_base(path));
         free(d);
         return NULL;
     }
@@ -381,7 +381,7 @@ static char *comp_zip_resolve(const char *path, const char *filter, uint32_t *rg
         memcpy(comp_zip_web_e, e, sizeof(comp_zent) * (size_t)k);
         comp_zip_web_count = k;
         comp_zip_web_list(title);
-        if (msg) snprintf(msg, msgn, "Choose a file from %s", comp_zip_base(path));
+        if (msg) snprintf(msg, msgn, "Choose a file from %.100s", comp_zip_base(path));
         return NULL;
 #else
         // (no window yet, as from the command line: the first, the rest listed)
@@ -398,7 +398,7 @@ static char *comp_zip_resolve(const char *path, const char *filter, uint32_t *rg
 #endif
     }
     char *out = comp_zip_extract(d, n, &e[pick]);
-    if (!out && msg) snprintf(msg, msgn, "Cannot extract %s", comp_zip_base(e[pick].name));
+    if (!out && msg) snprintf(msg, msgn, "Cannot extract %.100s", comp_zip_base(e[pick].name));
     free(d);
     return out;
 }
