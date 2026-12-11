@@ -90,10 +90,14 @@ int main(int argc, char **argv)
         const int16_t *audio;
         const int n = arc_run_frame(&audio);
         if (arc_game.audio_rate) sdl_port_audio(audio, n);
-        const uint16_t *fb = arc_frame();
-        for (int i = 0; i < w * h; i++) {
-            const uint32_t p = fb[i], r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
-            rgb[i] = ((r << 3) | (r >> 2)) << 16 | ((g << 2) | (g >> 4)) << 8 | ((b << 3) | (b >> 2));
+        // (a row at a time: some drivers keep no whole frame, arc_frame() NULL)
+        for (int y = 0; y < h; y++) {
+            const uint16_t *row = arc_frame_row(y);
+            uint32_t *dst = rgb + (size_t)y * w;
+            for (int x = 0; x < w; x++) {
+                const uint32_t p = row[x], r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
+                dst[x] = ((r << 3) | (r >> 2)) << 16 | ((g << 2) | (g >> 4)) << 8 | ((b << 3) | (b >> 2));
+            }
         }
         sdl_port_present(rgb);
     }
