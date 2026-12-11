@@ -483,7 +483,8 @@ static void sound_cycles(void *u, int cycles)
     S.audio_acc += (int64_t)cycles * RATE;
     while (S.audio_acc >= SOUND_CLOCK) {
         S.audio_acc -= SOUND_CLOCK;
-        const int32_t s = ym2151_update(&S.ym) + (int32_t)((float)S.last_oki * 0.8f);
+        // (x3/4: the YM2151 is full scale, and with the OKI on it it clipped)
+        const int32_t s = (ym2151_update(&S.ym) + (int32_t)((float)S.last_oki * 0.8f)) * 3 / 4;
         if (S.naudio < 4096) S.audio[S.naudio++] = arc_clamp16(s);
     }
 #endif
