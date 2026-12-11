@@ -66,6 +66,7 @@ static struct state {
     uint32_t ee_accum, ee_shift;
     uint8_t bank0, bank2000, rom_bank1, sound_bank;
     int nmi_timer, dma_timer;
+    int sh1_acc, nmi_block;     // the 053260's SH1 (the sound NMI) and its block after fa00
     bool ym_irq, main_snd_irq, firq_enabled;
     uint8_t in0, in1, in2, sprite_colorbase, layer_colorbase[3], layerpri[3];
     double frame_main, frame_snd;
@@ -516,9 +517,10 @@ static void snd_wr(void *u, uint16_t a, uint8_t v)
     if (a >= 0xf000 && a <= 0xf7ff) S.snd_mem[a] = v;
     else if (a == 0xf800) ym2151_select(&S.ym, v);
     else if (a == 0xf801) ym2151_write(&S.ym, v);
-    else if (a == 0xfa00) {
+    else if (a == 0xfa00) {                         // (MAME's z80_arm_nmi_w: cleared, blocked 25 us)
         zd_set_nmi(&S.snd, ZD_CLEAR);
         S.nmi_timer = 0;
+        S.nmi_block = SOUND_CLOCK / 40000;
     } else if (a >= 0xfc00 && a <= 0xfc2f) k260_write(a & 0x3f, v);
     else if (a == 0xfe00) S.sound_bank = v & 7;
 }
@@ -642,6 +644,7 @@ void arc_reset(void)
     zd_reset(&S.snd);
     zd_set_nmi(&S.snd, ZD_ASSERT);                  // (MAME asserts it at reset; cleared after a while)
     S.nmi_timer = 200;
+    S.sh1_acc = S.nmi_block = 0;
     ym2151_reset(&S.ym);
     memset(S.voice, 0, sizeof S.voice);             // the 053260
     memset(S.portdata, 0, sizeof S.portdata);
@@ -696,6 +699,14 @@ int arc_run_frame(const int16_t **audio)
             }
         }
         S.frame_snd = (sc + S.frame_snd) - (int)(sc + S.frame_snd);
+        // the 053260's SH1 rises every 2788 of its clocks (MAME's k053260
+        // update_state_outputs): the sound NMI, unless blocked
+        if (S.nmi_block > 0) S.nmi_block -= (int)sc;
+        S.sh1_acc += (int)sc;
+        while (S.sh1_acc >= 2788) {
+            S.sh1_acc -= 2788;
+            if (S.nmi_block <= 0 && S.nmi_timer == 0) zd_set_nmi(&S.snd, ZD_ASSERT);
+        }
     }
     const int n = (int)(44100.0 / FPS + 0.5);
     int16_t l[1024], r[1024];
