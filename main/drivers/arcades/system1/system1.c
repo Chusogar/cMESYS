@@ -357,10 +357,9 @@ static uint8_t snd_read(void *u, uint16_t a)
     if (a <= 0x9fff) return S.sound_ram[a & 0x7ff];
     if (a < 0xe000) return 0xff;
 #if PPI
-    // the latch read strobes PC6 (the 8255's /ACK)
-    const uint8_t c = S.ppi.latch[2];
-    i8255d_write(&S.ppi, 2, (uint8_t)(c & 0xbf));
-    i8255d_write(&S.ppi, 2, (uint8_t)(c | 0x40));
+    // the latch read strobes /ACK (PC6): the 8255 in mode 2 sets /OBF (PC7,
+    // the sound NMI) again
+    i8255d_ack_a(&S.ppi);
     return S.sound_latch;
 #endif
     const uint8_t v = z80piod_port_output(&S.pio, Z80PIO_A);
@@ -384,7 +383,7 @@ static void sound_cycles(void *u, int c)
     S.audio_acc += (int64_t)c * RATE;
     while (S.audio_acc >= SOUND_CLOCK) {
         S.audio_acc -= SOUND_CLOCK;
-        const int32_t s = sn76496_update(&S.psg0) + sn76496_update(&S.psg1);
+        const int32_t s = (sn76496_update(&S.psg0) + sn76496_update(&S.psg1)) * 2 / 3;   // (x2/3: it clipped)
         if (S.naudio < 1024) S.audio[S.naudio++] = arc_clamp16(s);
     }
 }
@@ -578,6 +577,7 @@ bool arc_init(void)
     S.ppi.out[0] = pio_a_out;
     S.ppi.out[1] = pio_b_out;
     S.ppi.out[2] = ppi_c_out;
+    S.ppi.handshake = true;     // (port A in mode 2: a write drops /OBF, the sound NMI)
     S.dsw_a = 0xff;
     S.dsw_b = DSW_B;
     arc_reset();
