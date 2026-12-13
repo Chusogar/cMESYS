@@ -61,6 +61,9 @@ void stf_reset(st_floppy *f)
     for (int i = 0; i < STF_DRIVES; i++) f->drives[i].head = 0;
     f->step_dir = 1;
     f->dma_bytes = 0;
+    f->xfer_len = f->xfer_pos = 0;
+    f->fifo_n = 0;
+    f->sub = 0;
     if (!f->rng) f->rng = 0x12345678;
 }
 
@@ -347,9 +350,20 @@ void stf_dma_mode_w(st_floppy *f, uint16_t value)
     f->dma_mode = value;
 }
 
+static void xfer_sync(st_floppy *f, uint64_t t);
+static uint64_t now(const st_floppy *f) { return f->cycles + f->sub; }
+
+void stf_at(st_floppy *f, int done)
+{
+    f->sub = done > 0 ? (uint32_t)done : 0;
+    xfer_sync(f, now(f));
+}
+
 void stf_tick(st_floppy *f, int cycles)
 {
     f->cycles += (uint64_t)cycles;
+    f->sub = 0;
+    xfer_sync(f, f->cycles);
     if (f->motor_on && !f->fdc_busy) {
         f->motor_idle += (uint32_t)cycles;
         if (f->motor_idle >= 9 * CYCLES_PER_REV) f->motor_on = false;
@@ -377,7 +391,16 @@ uint8_t stf_dma_addr_r(const st_floppy *f, int which)
     return (uint8_t)f->dma_addr;
 }
 
-static uint32_t rotation_byte(const st_floppy *f) { return (uint32_t)((f->cycles % CYCLES_PER_REV) / CYCLES_PER_BYTE); }
+static uint32_t rotation_byte(const st_floppy *f) { return (uint32_t)((now(f) % CYCLES_PER_REV) / CYCLES_PER_BYTE); }
+
+// An .STX track holds its own count of bytes (about 6250) in one
+// revolution: where the head is on it, and its bytes' time
+static uint32_t trk_len(const stx_track *t) { return t && t->bytes ? t->bytes : 6250; }
+static uint32_t track_pos(const st_floppy *f, uint32_t len)
+{
+    return (uint32_t)((now(f) % CYCLES_PER_REV) * len / CYCLES_PER_REV);
+}
+static uint64_t byte_cycles(uint64_t bytes, uint32_t len) { return bytes * CYCLES_PER_REV / len; }
 
 static stx_track *get_stx_track(stf_disk *d, int track, int side)
 {
@@ -408,14 +431,14 @@ static void finish_command(st_floppy *f)
 {
     f->fdc_busy = true;
     f->fdc_irq = false;
-    f->irq_delay = 8000;
+    f->irq_delay = 8000 + (int)f->sub;
 }
 
 static void stx_finish(st_floppy *f, uint32_t cycles)
 {
     f->fdc_busy = true;
     f->fdc_irq = false;
-    f->irq_delay = (int)(cycles ? cycles : 1);
+    f->irq_delay = (int)(cycles ? cycles : 1) + (int)f->sub;
 }
 
 static uint8_t random_byte(st_floppy *f)
@@ -428,8 +451,8 @@ static uint8_t random_byte(st_floppy *f)
 
 static int stx_next_sector(st_floppy *f, const stf_disk *d, const stx_track *t, bool match, uint32_t *wait)
 {
-    const uint32_t len = t->bytes ? t->bytes : 6250;
-    const uint32_t now = rotation_byte(f) % len;
+    const uint32_t len = trk_len(t);
+    const uint32_t now = track_pos(f, len);
     int best = -1;
     uint32_t best_dist = 0;
     for (int i = 0; i < t->count; i++) {
@@ -463,6 +486,54 @@ static void dma_push(st_floppy *f, const uint8_t *data, size_t n)
     for (size_t i = 0; i < n && f->dma_count; i++) dma_push_byte(f, data[i]);
 }
 
+// The DMA moves bytes to memory 16 at a time (its FIFO), so its address
+// steps by 16
+static void fifo_byte(st_floppy *f, uint8_t b)
+{
+    f->fifo[f->fifo_n++] = b;
+    if (f->fifo_n < 16) return;
+    f->fifo_n = 0;
+    dma_push(f, f->fifo, 16);
+}
+
+static void xfer_sync(st_floppy *f, uint64_t t)
+{
+    while (f->xfer_pos < f->xfer_len && f->xfer_base + f->xfer_t[f->xfer_pos] <= t) {
+        const uint8_t b = f->xfer[f->xfer_pos++];
+        f->fdc_data = b;
+        fifo_byte(f, b);
+    }
+}
+
+static void xfer_stop(st_floppy *f)
+{
+    f->xfer_len = f->xfer_pos = 0;
+}
+
+static void xfer_begin(st_floppy *f)
+{
+    xfer_stop(f);
+    f->fifo_n = 0;
+    f->xfer_base = now(f);
+}
+
+// byte `b` arrives `t` cycles after the command
+static void xfer_add(st_floppy *f, uint8_t b, uint32_t t)
+{
+    if (f->xfer_len == f->xfer_cap) {
+        const uint32_t cap = f->xfer_cap ? f->xfer_cap * 2 : 8192;
+        uint8_t *nb = realloc(f->xfer, cap);
+        if (!nb) return;
+        f->xfer = nb;
+        uint32_t *nt = realloc(f->xfer_t, cap * sizeof *nt);
+        if (!nt) return;
+        f->xfer_t = nt;
+        f->xfer_cap = cap;
+    }
+    f->xfer[f->xfer_len] = b;
+    f->xfer_t[f->xfer_len++] = t;
+}
+
 static void stx_read_sector(st_floppy *f, uint8_t cmd)
 {
     stf_disk *d = media(f);
@@ -474,6 +545,7 @@ static void stx_read_sector(st_floppy *f, uint8_t cmd)
     }
     uint64_t total = 0;
     const uint64_t saved = f->cycles;
+    xfer_begin(f);
     for (;;) {
         uint32_t wait = 0;
         const int idx = stx_next_sector(f, d, t, true, &wait);
@@ -484,19 +556,21 @@ static void stx_read_sector(st_floppy *f, uint8_t cmd)
         }
         const stx_sector *sec = &d->sectors[idx];
         const int n = sec_size(sec);
-        uint64_t cycles = (uint64_t)(wait + ID_TO_DATA) * CYCLES_PER_BYTE;
-        if (sec->read_time) cycles += (uint64_t)sec->read_time * 8;
-        else cycles += (uint64_t)(n + 2) * CYCLES_PER_BYTE;
-        total += cycles;
-        f->cycles += cycles;
+        const uint32_t len = trk_len(t);
+        const uint64_t lead = byte_cycles(wait + ID_TO_DATA, len);
+        // the data field: its own speed when Pasti timed it (microseconds)
+        const uint64_t body = sec->read_time ? (uint64_t)sec->read_time * 8 : byte_cycles((uint64_t)n + 2, len);
+        const uint64_t data_time = body * (uint64_t)n / (uint64_t)(n + 2);
         if (sec->data) {
             for (int i = 0; i < n; i++) {
                 uint8_t b = sec->data[i];
                 if (sec->fuzzy) b = (uint8_t)((b & sec->fuzzy[i]) | (random_byte(f) & ~sec->fuzzy[i]));
-                dma_push_byte(f, b);
-                f->fdc_data = b;
+                xfer_add(f, b, (uint32_t)(total + lead + data_time * (uint64_t)(i + 1) / (uint64_t)n));
             }
         }
+        const uint64_t cycles = lead + body;
+        total += cycles;
+        f->cycles += cycles;
         if (sec->status & 0x20) f->fdc_status |= 0x20;
         if (sec->status & 0x08) {
             f->fdc_status |= 0x08;
@@ -544,7 +618,7 @@ static void stx_write_sector(st_floppy *f, uint8_t cmd)
             sec->status &= (uint8_t)~(0x08 | 0x10 | 0x20 | 0x80);
             sec->fuzzy = NULL;
         }
-        const uint64_t cycles = (uint64_t)(wait + ID_TO_DATA + n + 2) * CYCLES_PER_BYTE;
+        const uint64_t cycles = byte_cycles((uint64_t)wait + ID_TO_DATA + n + 2, trk_len(t));
         total += cycles;
         f->cycles += cycles;
         if ((cmd & 0x10) == 0) break;
@@ -571,12 +645,19 @@ static void stx_read_address(st_floppy *f)
     f->fdc_data = id[5];
     f->fdc_sector = sec->id[0];
     if ((sec->status & 0x08) && id_crc(sec->id) != sec->crc) f->fdc_status |= 0x08;
-    stx_finish(f, wait * CYCLES_PER_BYTE);
+    stx_finish(f, (uint32_t)byte_cycles(wait, trk_len(t)));
+}
+
+// Read Track: the bytes from the index pulse on, one per byte time
+static uint32_t rt_wait, rt_len;
+static void rt_byte(st_floppy *f, uint8_t b, uint32_t pos)
+{
+    xfer_add(f, b, (uint32_t)byte_cycles((uint64_t)rt_wait + pos + 1, rt_len));
 }
 
 static void fill(st_floppy *f, uint8_t b, int n, uint32_t *len)
 {
-    for (int i = 0; i < n; i++) dma_push_byte(f, b);
+    for (int i = 0; i < n; i++) rt_byte(f, b, *len + (uint32_t)i);
     *len += (uint32_t)n;
 }
 
@@ -585,9 +666,12 @@ static void stx_read_track(st_floppy *f)
     stf_disk *d = media(f);
     stx_track *t = d ? get_stx_track(d, d->head, selected_side(f)) : NULL;
     const uint32_t len = t && t->bytes ? t->bytes : 6250;
+    // it starts at the next index pulse
+    rt_len = len;
+    rt_wait = (len - track_pos(f, len)) % len;
+    xfer_begin(f);
     if (t && t->image) {
-        dma_push(f, t->image, t->image_size);
-        if (t->image_size) f->fdc_data = t->image[t->image_size - 1];
+        for (uint32_t i = 0; i < t->image_size; i++) rt_byte(f, t->image[i], i);
     } else if (t && t->count) {
         // a standard track rebuilt around the recorded sectors
         uint32_t raw = 0;
@@ -599,10 +683,10 @@ static void stx_read_track(st_floppy *f)
             fill(f, 0x00, 12, &raw);
             fill(f, 0xa1, 3, &raw);
             fill(f, 0xfe, 1, &raw);
-            dma_push(f, sec->id, 4);
+            for (int k = 0; k < 4; k++) rt_byte(f, sec->id[k], raw + (uint32_t)k);
+            raw += 4;
             fill(f, (uint8_t)(sec->crc >> 8), 1, &raw);
             fill(f, (uint8_t)sec->crc, 1, &raw);
-            raw += 4;
             fill(f, 0x4e, 22, &raw);
             fill(f, 0x00, 12, &raw);
             fill(f, 0xa1, 3, &raw);
@@ -615,7 +699,7 @@ static void stx_read_track(st_floppy *f)
             crc = crc16_add(crc, dam);
             for (int k = 0; k < n; k++) {
                 const uint8_t b = sec->data ? sec->data[k] : 0;
-                dma_push_byte(f, b);
+                rt_byte(f, b, raw + (uint32_t)k);
                 crc = crc16_add(crc, b);
             }
             raw += (uint32_t)n;
@@ -625,15 +709,10 @@ static void stx_read_track(st_floppy *f)
             fill(f, 0x4e, 40, &raw);
         }
         if (raw < len) fill(f, 0x4e, (int)(len - raw), &raw);
-        f->fdc_data = 0x4e;
     } else {
-        for (uint32_t i = 0; i < len; i++) {
-            f->fdc_data = random_byte(f);
-            dma_push_byte(f, f->fdc_data);
-        }
+        for (uint32_t i = 0; i < len; i++) rt_byte(f, random_byte(f), i);
     }
-    const uint32_t to_index = (len - rotation_byte(f) % len) % len;
-    stx_finish(f, (to_index + len) * CYCLES_PER_BYTE);
+    stx_finish(f, (uint32_t)byte_cycles((uint64_t)rt_wait + len + 1, len));
 }
 
 static void do_read_address(st_floppy *f)
@@ -684,8 +763,10 @@ static void do_dma(st_floppy *f, bool write)
     finish_command(f);
 }
 
+
 static void fdc_command(st_floppy *f, uint8_t cmd)
 {
+    if (f->fdc_busy || (cmd & 0xf0) == 0xd0) xfer_stop(f);
     f->last_cmd = cmd;
     f->motor_idle = 0;
     f->fdc_irq = false;

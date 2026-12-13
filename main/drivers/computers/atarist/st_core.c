@@ -134,6 +134,8 @@ static void psg_port_a(uint8_t v)
 }
 
 static inline int cpu_done(void) { return S.in_cpu ? m68k_cycles_run() : 0; }
+// the floppy at the CPU's time (an .STX read's bytes arrive as they go)
+static inline st_floppy *fdc_at(void) { stf_at(&S.fdc, cpu_done()); return &S.fdc; }
 
 static void psg_samples(int cycles)
 {
@@ -695,13 +697,13 @@ static uint8_t ST_HOT read_byte(uint32_t a)
         case 0xff8209: return (uint8_t)S.video_count;
         case 0xff820a: return S.sync_mode;
         case 0xff8260: return S.resolution;
-        case 0xff8604: { const uint16_t v = stf_dma_data_r(&S.fdc); update_fdc_irq(); return (uint8_t)(v >> 8); }
-        case 0xff8605: { const uint16_t v = stf_dma_data_r(&S.fdc); update_fdc_irq(); return (uint8_t)v; }
-        case 0xff8606: return (uint8_t)(stf_dma_status(&S.fdc) >> 8);
-        case 0xff8607: return (uint8_t)stf_dma_status(&S.fdc);
-        case 0xff8609: return stf_dma_addr_r(&S.fdc, 0);
-        case 0xff860b: return stf_dma_addr_r(&S.fdc, 1);
-        case 0xff860d: return stf_dma_addr_r(&S.fdc, 2);
+        case 0xff8604: { const uint16_t v = stf_dma_data_r(fdc_at()); update_fdc_irq(); return (uint8_t)(v >> 8); }
+        case 0xff8605: { const uint16_t v = stf_dma_data_r(fdc_at()); update_fdc_irq(); return (uint8_t)v; }
+        case 0xff8606: return (uint8_t)(stf_dma_status(fdc_at()) >> 8);
+        case 0xff8607: return (uint8_t)stf_dma_status(fdc_at());
+        case 0xff8609: return stf_dma_addr_r(fdc_at(), 0);
+        case 0xff860b: return stf_dma_addr_r(fdc_at(), 1);
+        case 0xff860d: return stf_dma_addr_r(fdc_at(), 2);
         case 0xff8800: case 0xff8801: return ay8910_data_r(&S.psg);
         case 0xfffc00: return S.rx_full ? 0x83 : 0x02;     // RDRF + IRQ, TDRE
         case 0xfffc02: return acia_read_data();
@@ -729,7 +731,7 @@ static uint8_t ST_HOT read_byte(uint32_t a)
 // a command may set INTRQ's time: the slice ends to see it
 static void fdc_write(uint16_t v)
 {
-    stf_dma_data_w(&S.fdc, v);
+    stf_dma_data_w(fdc_at(), v);
     update_fdc_irq();
     if (S.in_cpu && S.fdc.irq_delay > 0) end_slice();
 }
@@ -747,16 +749,16 @@ static void ST_HOT write_byte(uint32_t a, uint8_t v)
     case 0xff8001: S.memcfg = v; S.rom_at_zero = false; return;
     case 0xff8201: S.video_hi = v; return;
     case 0xff8203: S.video_mid = v; return;
-    case 0xff820d: S.video_lo = v; return;
+    case 0xff820d: return;              // (the STE's: a 1040ST's screen starts on a 256-byte boundary)
     case 0xff820a: S.sync_mode = v; return;
     case 0xff8260: S.resolution = (uint8_t)(v & 3); return;
     case 0xff8604: fdc_write(v); return;
     case 0xff8605: fdc_write((uint16_t)((S.fdc.dma_mode & 0xff00) | v)); return;
-    case 0xff8606: stf_dma_mode_w(&S.fdc, (uint16_t)(v << 8)); return;
-    case 0xff8607: stf_dma_mode_w(&S.fdc, v); return;
-    case 0xff8609: stf_dma_addr_w(&S.fdc, 0, v); return;
-    case 0xff860b: stf_dma_addr_w(&S.fdc, 1, v); return;
-    case 0xff860d: stf_dma_addr_w(&S.fdc, 2, v); return;
+    case 0xff8606: stf_dma_mode_w(fdc_at(), (uint16_t)(v << 8)); return;
+    case 0xff8607: stf_dma_mode_w(fdc_at(), v); return;
+    case 0xff8609: stf_dma_addr_w(fdc_at(), 0, v); return;
+    case 0xff860b: stf_dma_addr_w(fdc_at(), 1, v); return;
+    case 0xff860d: stf_dma_addr_w(fdc_at(), 2, v); return;
     case 0xff8800: case 0xff8801: ay8910_address_w(&S.psg, v); return;
     case 0xff8802: case 0xff8803: psg_write(v); return;
     case 0xfffc00:
@@ -808,11 +810,11 @@ static uint16_t ST_HOT read_word(uint32_t a)
         return (uint16_t)((S.rom[o] << 8) | S.rom[o + 1]);
     }
     if (a == 0xff8604) {
-        const uint16_t v = stf_dma_data_r(&S.fdc);
+        const uint16_t v = stf_dma_data_r(fdc_at());
         update_fdc_irq();
         return v;
     }
-    if (a == 0xff8606) return stf_dma_status(&S.fdc);
+    if (a == 0xff8606) return stf_dma_status(fdc_at());
     if (a == 0xff8800) return (uint16_t)(ay8910_data_r(&S.psg) << 8);
     return (uint16_t)((read_byte(a) << 8) | read_byte(a + 1));
 }
@@ -831,7 +833,7 @@ static void ST_HOT write_word(uint32_t a, uint16_t v)
         return;
     }
     if (a == 0xff8606) {
-        stf_dma_mode_w(&S.fdc, v);
+        stf_dma_mode_w(fdc_at(), v);
         return;
     }
     if (a == 0xff8800) {
