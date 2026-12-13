@@ -53,6 +53,16 @@ typedef struct {
     uint64_t cycles;
     uint32_t rng;
     stf_disk drives[STF_DRIVES];
+    // .STX reads deliver their bytes in time, through the DMA's 16-byte
+    // FIFO (copy protections watch the DMA address move): byte i arrives
+    // at xfer_base + xfer_t[i]
+    uint8_t *xfer;
+    uint32_t *xfer_t;
+    uint32_t xfer_len, xfer_pos, xfer_cap;
+    uint64_t xfer_base;
+    uint8_t fifo[16];
+    int fifo_n;
+    uint32_t sub;                   // CPU cycles run in the current slice (stf_at)
 } st_floppy;
 
 void stf_reset(st_floppy *f);
@@ -68,6 +78,9 @@ uint16_t stf_dma_data_r(st_floppy *f);
 void stf_dma_addr_w(st_floppy *f, int which, uint8_t value);
 uint8_t stf_dma_addr_r(const st_floppy *f, int which);
 void stf_tick(st_floppy *f, int cycles);
+// The CPU is `done` cycles into its slice: a register access is about to
+// happen there (the bytes due by then are delivered first)
+void stf_at(st_floppy *f, int done);
 // Drive activity (for an LED): the motor is on
 static inline bool stf_motor(const st_floppy *f) { return f->motor_on; }
 #endif
