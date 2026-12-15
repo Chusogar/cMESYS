@@ -460,6 +460,7 @@ static void update_video(void)
     }
     for (int y = 0; y < H; y++) memcpy(G.fb + y * W, G.compose + y * 256 + 16, W * 2);
 }
+static void end_frame(void) {}
 #else
 static void update_video(void)
 {
@@ -522,8 +523,9 @@ static void update_video(void)
         }
     }
     for (int y = 0; y < H; y++) memcpy(G.fb + y * W, G.compose + y * 256 + 16, W * 2);
-    G.stars_scroll++;
 }
+// (the stars move on when the picture is not drawn too)
+static void end_frame(void) { G.stars_scroll++; }
 #endif
 
 bool arc_init(void)
@@ -626,7 +628,8 @@ int arc_run_frame(const int16_t **audio)
         zd_run(&G.cpu, line_cycles);
         if (line == 248) zd_set_nmi(&G.cpu, ZD_CLEAR);
     }
-    update_video();
+    if (!arc_skip_video) update_video();
+    end_frame();
     if (audio) *audio = G.audio;
     return G.naudio;
 }

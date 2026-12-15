@@ -61,8 +61,24 @@ static void input(const comp_cyd_in *in)
     typed = 0;
 }
 
+// Behind real time (the core, the drawing and the sound all on core 1): the
+// pictures of up to 3 frames in 4 left out, so the game keeps its speed.
+// The sound paces the frames: ahead, dac_audio_push waits.
+static void pace(void)
+{
+    static int64_t due;
+    static int skipped;
+    const int64_t now = esp_timer_get_time(), period = (int64_t)(1e6 / (arc_game.fps > 0 ? arc_game.fps : 60));
+    if (!due || now - due > 8 * period || due - now > 8 * period) due = now;    // (first, after a pause)
+    const bool behind = now - due > period;
+    arc_skip_video = behind && skipped < 3;
+    skipped = arc_skip_video ? skipped + 1 : 0;
+    due += period;
+}
+
 static int frame(const int16_t **audio)
 {
+    pace();
     arc_in in;
     memset(&in, 0, sizeof in);
     in.p[0] = (held | typed) & 0xffff;
