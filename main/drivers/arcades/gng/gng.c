@@ -203,7 +203,6 @@ static void update_video(void)
             if (pen != 3) G.fb[(y - 16) * W + x] = G.palette[((at & 0x0f) << 2) + 0x80 + pen];
         }
     }
-    memcpy(G.sprite_buffer, G.mem + 0x1e00, 0x200);
 }
 
 bool arc_init(void)
@@ -268,7 +267,8 @@ int arc_run_frame(const int16_t **audio)
     const double main_c = (double)MAIN_CLOCK / FPS / SCANLINES, snd_c = (double)SOUND_CLOCK / FPS / SCANLINES;
     for (int line = 0; line < SCANLINES; line++) {
         if (line == 246) {
-            update_video();
+            if (!arc_skip_video) update_video();
+            memcpy(G.sprite_buffer, G.mem + 0x1e00, 0x200);     // (the sprites latched for the next frame)
             m6809d_set_irq(&G.main, M6809D_HOLD);
         }
         m6809d_run(&G.main, (int)(main_c + G.frame_main));

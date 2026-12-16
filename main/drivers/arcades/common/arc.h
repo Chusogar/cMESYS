@@ -53,6 +53,10 @@ void arc_reset(void);
 int arc_run_frame(const int16_t **audio);
 // The picture of the last frame: RGB565, arc_game.w x arc_game.h.
 const uint16_t *arc_frame(void);
+// Set by a frontend that is behind (the CYD): the next arc_run_frame may
+// leave its picture as it was (the cores that heed it: their drawing only,
+// what the game sees goes on)
+extern volatile bool arc_skip_video;
 void arc_input(const arc_in *in);
 void arc_dip(int bank, uint8_t value);
 

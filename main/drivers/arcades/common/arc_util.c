@@ -133,6 +133,7 @@ int arc_combine(const double *w, int n, unsigned bits)
 // Blobs (arc.h)
 
 const uint16_t *(*arc_frame_row_hook)(int y);
+volatile bool arc_skip_video;
 
 static uint32_t fnv(uint32_t h, const void *p, size_t n)
 {
