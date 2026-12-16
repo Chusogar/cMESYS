@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="model_entries">
+        <item>Oric-1 (1983)</item>
+        <item>Oric Atmos (1984, con Microdisc)</item>
+    </string-array>
+    <string-array name="model_values">
+        <item>0</item>
+        <item>1</item>
+    </string-array>
+    <string-array name="pad_entries">
+        <item>Cursores y ESPACIO</item>
+        <item>Q A O P y ESPACIO</item>
+    </string-array>
+    <string-array name="pad_values">
+        <item>cursors</item>
+        <item>zx</item>
+    </string-array>
+</resources>

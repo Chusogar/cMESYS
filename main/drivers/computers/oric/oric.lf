@@ -1,0 +1,8 @@
+# Hot code in IRAM (out of the flash cache): the 6502, the core, the VIA, the AY
+[mapping:oric_hot]
+archive: libmain.a
+entries:
+    m65xx (noflash)
+    oric_core (noflash)
+    via6522 (noflash)
+    ay8910 (noflash)

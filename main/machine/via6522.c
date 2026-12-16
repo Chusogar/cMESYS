@@ -73,7 +73,13 @@ static void output_ca2(via6522 *v, bool level)
     if (v->ca2_out) v->ca2_out(v->user, level);
 }
 static void output_cb2_sr(via6522 *v, bool level) { v->out_cb2 = level; }
-static void output_cb2(via6522 *v, bool level) { v->hs_cb2 = level; output_cb2_sr(v, level); }
+static void output_cb2(via6522 *v, bool level)
+{
+    const bool changed = v->hs_cb2 != level;
+    v->hs_cb2 = level;
+    output_cb2_sr(v, level);
+    if (changed && v->cb2_out) v->cb2_out(v->user, level);
+}
 
 static uint8_t input_pa(via6522 *v)
 {

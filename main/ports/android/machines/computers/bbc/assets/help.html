@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { background:#181a22; color:#e8e8ec; font-family:sans-serif; margin:16px; line-height:1.45 }
+h1 { font-size:1.4em; color:#fff } h2 { font-size:1.1em; color:#f0c040; margin-top:1.4em }
+code, kbd { background:#2a2d38; padding:1px 5px; border-radius:3px }
+td { padding:3px 8px; vertical-align:top } a { color:#8ab4ff }
+</style></head><body>
+<h1>cMESYS BBC Micro</h1>
+<p>Acorn BBC Micro Model A, Model B y B+ 128 (1981-1985), el modelo se elige en los ajustes, con el núcleo BBC de cMESYS: 6502 a 2 MHz, CRTC 6845 y la ULA de vídeo (MODE 0 a 6), el teletexto SAA5050 del MODE 7, dos VIA 6522, el SN76489, el ADC del joystick y la interfaz de disco (8271 en el B, 1770 en el B+, con su DFS).</p>
+
+<h2>Menú</h2>
+<p>Se abre con <kbd>Atrás</kbd>, con el icono de la esquina, con el botón <kbd>MENÚ</kbd> del teclado en
+pantalla o con <kbd>START</kbd> de un mando. Mientras está abierto la máquina se detiene.</p>
+<table>
+<tr><td><b>Discos</b></td><td>Meter un disco <code>.ssd</code> o <code>.dsd</code> en la unidad 0 (el ordenador hace SHIFT-BREAK y arranca su <code>!BOOT</code>), SHIFT-BREAK de nuevo, escribir <code>*CAT</code> o sacar el disco. El Model A no tiene interfaz de disco.</td></tr>
+<tr><td><b>Reset</b></td><td>BREAK.</td></tr>
+<tr><td><b>Pausa</b></td><td>Detiene la máquina hasta volver a pulsarlo.</td></tr>
+<tr><td><b>Ajustes</b></td><td>El modelo (A, B o B+ 128), el mando (Z X : / y RETURN, el joystick analógico o los cursores) y abrir el último disco al arrancar; pantalla, teclado, mando y sonido.</td></tr>
+<tr><td><b>Teclado</b></td><td>Muestra u oculta el teclado en pantalla.</td></tr>
+<tr><td><b>Velocidad</b></td><td>Turbo: la máquina va tan rápido como puede (sin sonido).</td></tr>
+<tr><td><b>Pantalla</b></td><td>Proporción del monitor, píxeles cuadrados, pantalla completa o múltiplo entero.</td></tr>
+<tr><td><b>Teclas BBC</b></td><td>RETURN, ESPACIO, ESCAPE, BREAK, COPY, f0, f1, SHIFT</td></tr>
+<tr><td><b>Recientes</b></td><td>Los últimos archivos abiertos.</td></tr>
+<tr><td><b>Expulsar</b></td><td>Saca lo que se pueda sacar (o para la cinta).</td></tr>
+</table>
+
+<h2>Teclado en pantalla</h2>
+<p>Es el teclado del BBC Micro dibujado, con sus teclas rojas de función f0-f9, BREAK, COPY y las flechas: la tecla pulsada se hunde. Admite varios dedos a la vez.
+<kbd>SHIFT</kbd> y <kbd>CTRL</kbd> se quedan pulsadas para la tecla siguiente; dos toques seguidos las bloquean (hundidas y rojizas) hasta volver a tocarlas. <kbd>MENÚ</kbd> abre el menú y <kbd>▼</kbd> oculta el teclado.</p>
+
+<h2>Teclado físico y mandos</h2>
+<p>Las teclas del PC son las del BBC por su posición: letras y números, F1-F9 = f1-f9, F10 = f0, Esc = ESCAPE, Retroceso = DELETE, Supr = COPY, Tab, Bloq Mayús = CAPS LOCK, Pausa = BREAK. La cruceta y los botones de un mando hacen de las teclas Z X : / y RETURN de los juegos, el joystick analógico o los cursores, según los ajustes.</p>
+
+<h2>Al arrancar</h2>
+<p>El BBC arranca en el MODE 7 con <i>BBC Computer</i> y el prompt de BASIC. Con un disco, SHIFT-BREAK lo arranca; <code>*CAT</code> lista sus archivos y <code>CHAIN"NOMBRE"</code> carga un programa.</p>
+<p>Un archivo también se puede abrir con la app desde un gestor de archivos (<i>Abrir con</i>).</p>
+
+<h2>Créditos</h2>
+<p>cMESYS (Chusogar): núcleo BBC Micro de cMESYS (desarrollado a partir de la documentación de Acorn y de MAME); las ROM son de Acorn. Teclado en pantalla: dibujado (tools/gen_bbc_vkb.py).
+Interfaz inspirada en <a href="https://github.com/squalldc/hataroid">Hataroid</a>.</p>
+</body></html>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="model_entries">
+        <item>Model A (1981, 16 KB)</item>
+        <item>Model B (1981, 32 KB, disco 8271)</item>
+        <item>B+ 128 (1985, 128 KB, disco 1770)</item>
+    </string-array>
+    <string-array name="model_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+    <string-array name="pad_entries">
+        <item>Teclas Z X : / y RETURN</item>
+        <item>Joystick analógico (ADC) y botón</item>
+        <item>Cursores, ESPACIO, RETURN</item>
+    </string-array>
+    <string-array name="pad_values">
+        <item>zx</item>
+        <item>joy</item>
+        <item>cursors</item>
+    </string-array>
+</resources>

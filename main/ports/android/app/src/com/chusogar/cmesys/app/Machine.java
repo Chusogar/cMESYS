@@ -35,6 +35,8 @@ abstract class Machine {
             case "specnext": return new SpecNext();
             case "samcoupe": return new SamCoupe();
             case "exelv": return new Exelv();
+            case "oric": return new Oric();
+            case "bbc": return new Bbc();
             default:
                 if (ConsoleInfo.TITLE != null) return new Console();
                 throw new IllegalStateException("unknown machine " + MachineId.ID);

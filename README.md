@@ -298,6 +298,8 @@ Las treinta y seis últimas usan la base común de recreativas (`arcades/common/
 | Commodore 128 (modo C128, 40 columnas) | `c128` | 8502 (MMU 8722) | SID 6581 | `c128/c128_core.c` (VIC-II, CIA y SID del C64) |
 | Atari 800, 800XL, 800XE | `a800`, `a800xl`, `a800xe` | 6502B | POKEY | `atari8/atari8_core.c` + `video/antic_gtia.c` |
 | Amstrad PCW 8256 / 8512 | `pcw8256`, `pcw8512` | Z80 | beeper | `pcw/pcw_core.c` (uPD765 de `zx_nec765`) |
+| Oric-1, Oric Atmos (Microdisc) | `oric1`, `orica` | 6502 + 6522 | AY-3-8912 | `oric/oric_core.c` (de `oric_hw.pas` del emulador DSP; WD1793 en `machine/wd179x.c`) |
+| BBC Micro Model A, Model B, B+ 128 | `bbca`, `bbcb`, `bbcbp128` | 6502 (2 MHz) + 2 x 6522 | SN76489 | `bbc/bbc_core.c` (6845, ULA, teletexto SAA5050, discos 8271 y 1770) |
 
 ### Consolas (`main/drivers/consoles/`)
 
@@ -342,6 +344,8 @@ Las 19 primeras usan la API común de consolas (`common/cons.h`). La Lynx es un 
 | ZX Spectrum Next | sí | sí | sí | — (2 MB de RAM) | — | sí, con PSRAM² |
 | SAM Coupé | sí | sí | sí | — (512 KB de RAM + disco) | — | sí, con PSRAM |
 | Exelvision EXL 100, EXELTEL | sí | sí | sí, en una app | — | — | sí |
+| Oric-1, Oric Atmos | sí | sí | sí, en una app | sí | sí | sí |
+| BBC Micro A, B, B+ 128 | sí | sí | sí, en una app | A y B (el B+ 128 en la VGA32) | — | sí |
 | ZX80/81, VIC-20, Plus/4, C16, C128, Atari 800/XL/XE, PCW (capa `dspc`) | sí | sí | pendiente | — | — | pendiente |
 | Las 19 consolas de la API común | sí | sí | sí | sí¹ | sí¹ | sí¹ |
 
@@ -771,6 +775,8 @@ tools/regen.sh --stub <id>
 | `c128` | `c128.zip` de MAME: `318018-04.u33`, `318019-04.u34`, `318020-05.u35`, `251913-01.u32`, `390059-01.u18` |
 | `a800`, `a800xl`, `a800xe` | `a800.zip` (`co12399b`, `co12499b`, `co14599b`), `a800xl.zip` (`co61598b.rom`, `co60302a.rom`), `a800xe.zip` (`c300717.rom`, `co24947a.rom`) |
 | `pcw8256`, `pcw8512` | `pcw8256.zip` de MAME: `40026.ic701` (el programa de arranque está en la MCU de la impresora) |
+| `oric1`, `orica` | `oric1.zip` (`basic10.rom`) / `orica.zip` (`basic11b.rom`) de MAME; para los discos del Atmos, `oric_microdisc.zip` (`microdis.rom`) |
+| `bbca`, `bbcb`, `bbcbp128` | `bbca.zip` / `bbcb.zip` de MAME (`os12.rom`, `basic2.rom`; el B: `dfs090.rom`) / `bbcbp128.zip` (`bpos2.ic71`, `ddfs223.rom`) y `saa5050.zip` (el juego de caracteres del MODE 7) |
 
 Cada modelo Spectrum lee solo su directorio y genera su propio `rom_data_<modelo>.c`, así que regenerar uno no pisa otro.
 
