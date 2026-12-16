@@ -305,11 +305,12 @@ EMSCRIPTEN_KEEPALIVE void comp_zip_web_pick(int i)
 
 static void comp_zip_web_list(const char *title)
 {
-    EM_ASM({ window.__cmesysZip = { title: UTF8ToString($0), names: [] }; }, title);
+    EM_ASM({ window.__cmesysZip = {}; window.__cmesysZip.title = UTF8ToString($0); window.__cmesysZip.names = []; }, title);
     for (int i = 0; i < comp_zip_web_count; i++)
         EM_ASM({ window.__cmesysZip.names.push(UTF8ToString($0)); }, comp_zip_web_e[i].name);
     EM_ASM({
-        var z = window.__cmesysZip, old = document.getElementById('cmesys-zip');
+        var z = window.__cmesysZip;
+        var old = document.getElementById('cmesys-zip');
         if (old) old.remove();
         var box = document.createElement('div');
         box.id = 'cmesys-zip';
@@ -322,7 +323,7 @@ static void comp_zip_web_list(const char *title)
         h.textContent = z.title;
         h.style.cssText = 'color:#ffcc66;margin-bottom:8px;font-weight:600';
         panel.appendChild(h);
-        function done(i) { box.remove(); Module.ccall('comp_zip_web_pick', null, ['number'], [i]); }
+        function done(i) { box.remove(); Module['_comp_zip_web_pick'](i); }
         z.names.forEach(function(name, i) {
             var b = document.createElement('button');
             b.textContent = name;
