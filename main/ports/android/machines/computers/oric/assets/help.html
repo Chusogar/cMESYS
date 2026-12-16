@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { background:#181a22; color:#e8e8ec; font-family:sans-serif; margin:16px; line-height:1.45 }
+h1 { font-size:1.4em; color:#fff } h2 { font-size:1.1em; color:#f0c040; margin-top:1.4em }
+code, kbd { background:#2a2d38; padding:1px 5px; border-radius:3px }
+td { padding:3px 8px; vertical-align:top } a { color:#8ab4ff }
+</style></head><body>
+<h1>cMESYS Oric</h1>
+<p>Tangerine Oric-1 (1983) y Oric Atmos (1984), el modelo se elige en los ajustes, con el núcleo Oric de cMESYS (migrado de oric_hw.pas del emulador DSP): 6502 a 1 MHz, VIA 6522, AY-3-8912 y la ULA con sus atributos serie (TEXT y HIRES). El Atmos lleva la controladora Microdisc (WD1793) con su ROM.</p>
+
+<h2>Menú</h2>
+<p>Se abre con <kbd>Atrás</kbd>, con el icono de la esquina, con el botón <kbd>MENÚ</kbd> del teclado en
+pantalla o con <kbd>START</kbd> de un mando. Mientras está abierto la máquina se detiene.</p>
+<table>
+<tr><td><b>Cintas y discos</b></td><td>Meter una cinta <code>.tap</code> (se escribe <code>CLOAD""</code> solo y la cinta suena mientras carga, a velocidad real: el turbo la acelera) o un disco <code>.dsk</code> (MFM_DISK, en el Atmos: el ordenador arranca desde él), reproducir o parar la cinta y sacarlos.</td></tr>
+<tr><td><b>Reset</b></td><td>reiniciar el ordenador.</td></tr>
+<tr><td><b>Pausa</b></td><td>Detiene la máquina hasta volver a pulsarlo.</td></tr>
+<tr><td><b>Ajustes</b></td><td>El modelo (Oric-1 o Atmos), el mando (cursores o Q A O P) y abrir el último archivo al arrancar; pantalla, teclado, mando y sonido.</td></tr>
+<tr><td><b>Teclado</b></td><td>Muestra u oculta el teclado en pantalla.</td></tr>
+<tr><td><b>Velocidad</b></td><td>Turbo: la máquina va tan rápido como puede (sin sonido).</td></tr>
+<tr><td><b>Pantalla</b></td><td>Proporción del monitor, píxeles cuadrados, pantalla completa o múltiplo entero.</td></tr>
+<tr><td><b>Teclas Oric</b></td><td>RETURN, ESPACIO, ESC, CTRL-C, DEL, FUNCT</td></tr>
+<tr><td><b>Recientes</b></td><td>Los últimos archivos abiertos.</td></tr>
+<tr><td><b>Expulsar</b></td><td>Saca lo que se pueda sacar (o para la cinta).</td></tr>
+</table>
+
+<h2>Teclado en pantalla</h2>
+<p>Es el teclado del Oric Atmos dibujado, con todas sus teclas: CTRL, FUNCT, DEL, ESC y las flechas: la tecla pulsada se hunde. Admite varios dedos a la vez.
+<kbd>SHIFT</kbd>, <kbd>CTRL</kbd> y <kbd>FUNCT</kbd> se quedan pulsadas para la tecla siguiente; dos toques seguidos las bloquean (hundidas y rojizas) hasta volver a tocarlas. <kbd>MENÚ</kbd> abre el menú y <kbd>▼</kbd> oculta el teclado.</p>
+
+<h2>Teclado físico y mandos</h2>
+<p>Las teclas del PC son las del Oric: letras, números y signos en su sitio, Ctrl = CTRL, Alt o Tab = FUNCT, Retroceso = DEL, Esc = ESC y las flechas. La cruceta y los botones de un mando hacen de los cursores y ESPACIO, o Q A O P y ESPACIO, según los ajustes.</p>
+
+<h2>Al arrancar</h2>
+<p>El Oric arranca en BASIC (<i>Ready</i>). Para una cinta usa el menú de medios: el <code>CLOAD""</code> se escribe solo.</p>
+<p>Un archivo también se puede abrir con la app desde un gestor de archivos (<i>Abrir con</i>).</p>
+
+<h2>Créditos</h2>
+<p>cMESYS (Chusogar): núcleo Oric migrado del emulador DSP de Leniad (oric_hw.pas y oric_disc.pas, a su vez del driver oric de MAME); las ROM son de Tangerine / Oric Products International. Teclado en pantalla: dibujado (tools/gen_oric_vkb.py).
+Interfaz inspirada en <a href="https://github.com/squalldc/hataroid">Hataroid</a>.</p>
+</body></html>

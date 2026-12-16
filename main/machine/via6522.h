@@ -15,6 +15,7 @@ typedef struct via6522 {
     void *user;
     void (*irq)(void *user, bool on);           // the IRQ output (optional)
     void (*ca2_out)(void *user, bool level);    // CA2 as an output (optional)
+    void (*cb2_out)(void *user, bool level);    // CB2 as an output, not the shift register's (optional)
 
     uint8_t out_a, out_b, in_a, in_b, latch_a, latch_b, ddr_a, ddr_b;
     uint8_t t1ll, t1lh, t2ll, t2lh;

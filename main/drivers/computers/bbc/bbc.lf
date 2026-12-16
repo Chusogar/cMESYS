@@ -1,0 +1,8 @@
+# Hot code in IRAM (out of the flash cache): the 6502, the core, the VIAs, the SN76489
+[mapping:bbc_hot]
+archive: libmain.a
+entries:
+    m65xx (noflash)
+    bbc_core (noflash)
+    via6522 (noflash)
+    sn76496 (noflash)

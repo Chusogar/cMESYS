@@ -365,6 +365,53 @@ vuelve a tocar sobre el título y baja). Un ratón USB o Bluetooth también vale
         kbcredit="Teclado en pantalla: dibujado (tools/gen_exelv_vkb.py).",
         credits="núcleo Exelvision migrado de dsp-cpp (que sigue el driver exelv de MAME, de Raphael Nabet y "
                 "Robbbert); las ROM son de Exelvision"),
+    "oric": dict(
+        title="cMESYS Oric",
+        intro="Tangerine Oric-1 (1983) y Oric Atmos (1984), el modelo se elige en los ajustes, con el núcleo Oric "
+              "de cMESYS (migrado de oric_hw.pas del emulador DSP): 6502 a 1 MHz, VIA 6522, AY-3-8912 y la ULA "
+              "con sus atributos serie (TEXT y HIRES). El Atmos lleva la controladora Microdisc (WD1793) con su ROM.",
+        media=("Cintas y discos", "Meter una cinta <code>.tap</code> (se escribe <code>CLOAD\"\"</code> solo y la "
+               "cinta suena mientras carga, a velocidad real: el turbo la acelera) o un disco <code>.dsk</code> "
+               "(MFM_DISK, en el Atmos: el ordenador arranca desde él), reproducir o parar la cinta y sacarlos."),
+        reset="reiniciar el ordenador.",
+        settings="el modelo (Oric-1 o Atmos), el mando (cursores o Q A O P) y abrir el último archivo al arrancar",
+        keys=("Teclas Oric", "RETURN, ESPACIO, ESC, CTRL-C, DEL, FUNCT"),
+        keyboard="el teclado del Oric Atmos dibujado, con todas sus teclas: CTRL, FUNCT, DEL, ESC y las flechas",
+        same="la tecla pulsada se hunde",
+        mods="<kbd>SHIFT</kbd>, <kbd>CTRL</kbd> y <kbd>FUNCT</kbd>",
+        physical="Las teclas del PC son las del Oric: letras, números y signos en su sitio, Ctrl = CTRL, Alt o "
+                 "Tab = FUNCT, Retroceso = DEL, Esc = ESC y las flechas.",
+        pad="los cursores y ESPACIO, o Q A O P y ESPACIO",
+        start="<p>El Oric arranca en BASIC (<i>Ready</i>). Para una cinta usa el menú de medios: el "
+              "<code>CLOAD\"\"</code> se escribe solo.</p>",
+        kbcredit="Teclado en pantalla: dibujado (tools/gen_oric_vkb.py).",
+        credits="núcleo Oric migrado del emulador DSP de Leniad (oric_hw.pas y oric_disc.pas, a su vez del driver "
+                "oric de MAME); las ROM son de Tangerine / Oric Products International"),
+    "bbc": dict(
+        title="cMESYS BBC Micro",
+        intro="Acorn BBC Micro Model A, Model B y B+ 128 (1981-1985), el modelo se elige en los ajustes, con el "
+              "núcleo BBC de cMESYS: 6502 a 2 MHz, CRTC 6845 y la ULA de vídeo (MODE 0 a 6), el teletexto SAA5050 "
+              "del MODE 7, dos VIA 6522, el SN76489, el ADC del joystick y la interfaz de disco (8271 en el B, "
+              "1770 en el B+, con su DFS).",
+        media=("Discos", "Meter un disco <code>.ssd</code> o <code>.dsd</code> en la unidad 0 (el ordenador hace "
+               "SHIFT-BREAK y arranca su <code>!BOOT</code>), SHIFT-BREAK de nuevo, escribir <code>*CAT</code> o "
+               "sacar el disco. El Model A no tiene interfaz de disco."),
+        reset="BREAK.",
+        settings="el modelo (A, B o B+ 128), el mando (Z X : / y RETURN, el joystick analógico o los cursores) y "
+                 "abrir el último disco al arrancar",
+        keys=("Teclas BBC", "RETURN, ESPACIO, ESCAPE, BREAK, COPY, f0, f1, SHIFT"),
+        keyboard="el teclado del BBC Micro dibujado, con sus teclas rojas de función f0-f9, BREAK, COPY y las flechas",
+        same="la tecla pulsada se hunde",
+        mods="<kbd>SHIFT</kbd> y <kbd>CTRL</kbd>",
+        physical="Las teclas del PC son las del BBC por su posición: letras y números, F1-F9 = f1-f9, F10 = f0, "
+                 "Esc = ESCAPE, Retroceso = DELETE, Supr = COPY, Tab, Bloq Mayús = CAPS LOCK, Pausa = BREAK.",
+        pad="las teclas Z X : / y RETURN de los juegos, el joystick analógico o los cursores",
+        start="<p>El BBC arranca en el MODE 7 con <i>BBC Computer</i> y el prompt de BASIC. Con un disco, "
+              "SHIFT-BREAK lo arranca; <code>*CAT</code> lista sus archivos y <code>CHAIN\"NOMBRE\"</code> carga "
+              "un programa.</p>",
+        kbcredit="Teclado en pantalla: dibujado (tools/gen_bbc_vkb.py).",
+        credits="núcleo BBC Micro de cMESYS (desarrollado a partir de la documentación de Acorn y de MAME); "
+                "las ROM son de Acorn"),
 }
 
 

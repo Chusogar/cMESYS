@@ -8,8 +8,8 @@
 # or ./build_pico.sh for all of them (-> dist/). GAME: indytemp, roadrunn,
 # gauntlet, outrun, snowbros, trackfld, pbobble, retofinv, robocop, polepos, polepos2, starwars, ql,
 # spectrum48, spectrum128, plus3, pentagon, pentagon1024, scorpion, cpc6128, c64, lynx, msx1, msx2,
-# amiga, atarist, apple2, apple2p, apple2e, apple2ee, apple2gs, macplus, macii, specnext, samcoupe, exl100, exeltel (RP2350 only: their RAM, disks or
-# both are in the PSRAM).
+# amiga, atarist, apple2, apple2p, apple2e, apple2ee, apple2gs, macplus, macii, specnext, samcoupe, exl100, exeltel, bbca, bbcb, bbcbp128 (RP2350 only: their RAM, disks or
+# both are in the PSRAM), oric1, orica.
 cmake_minimum_required(VERSION 3.13)
 
 get_filename_component(PORT_DIR "${CMAKE_CURRENT_LIST_DIR}" ABSOLUTE)
@@ -50,7 +50,7 @@ endif()
 pico_sdk_init()
 
 if(NOT GAME)
-    message(FATAL_ERROR "-DGAME=<indytemp|roadrunn|gauntlet|outrun|snowbros|trackfld|pbobble|retofinv|robocop|polepos|polepos2|starwars|ql|spectrum48|spectrum128|plus3|pentagon|pentagon1024|scorpion|cpc6128|c64|lynx|msx1|msx2|amiga|atarist|apple2|apple2p|apple2e|apple2ee|apple2gs|macplus|macii|specnext|samcoupe|exl100|exeltel>")
+    message(FATAL_ERROR "-DGAME=<indytemp|roadrunn|gauntlet|outrun|snowbros|trackfld|pbobble|retofinv|robocop|polepos|polepos2|starwars|ql|spectrum48|spectrum128|plus3|pentagon|pentagon1024|scorpion|cpc6128|c64|lynx|msx1|msx2|amiga|atarist|apple2|apple2p|apple2e|apple2ee|apple2gs|macplus|macii|specnext|samcoupe|exl100|exeltel|oric1|orica|bbca|bbcb|bbcbp128>")
 endif()
 # HDMI: PicoDVI on the RP2040; on the RP2350 rp2350/hdmi (pico_lib's DVI,
 # which also sends the sound to the TV, in data islands)
@@ -64,6 +64,8 @@ endif()
 set(ZX_GAMES spectrum48 spectrum128 plus3 pentagon pentagon1024 scorpion)
 set(A2_GAMES apple2 apple2p apple2e apple2ee)
 set(EXELV_GAMES exl100 exeltel)
+set(ORIC_GAMES oric1 orica)
+set(BBC_GAMES bbca bbcb bbcbp128)
 include(${M}/drivers/consoles/consoles.cmake)
 include(${M}/drivers/arcades/arcades.cmake)
 set(IS_ZXSPEC 0)
@@ -87,6 +89,10 @@ elseif(GAME IN_LIST A2_GAMES)
     set(D ${M}/drivers/computers/apple2)
 elseif(GAME IN_LIST EXELV_GAMES)
     set(D ${M}/drivers/computers/exelv)
+elseif(GAME IN_LIST ORIC_GAMES)
+    set(D ${M}/drivers/computers/oric)
+elseif(GAME IN_LIST BBC_GAMES)
+    set(D ${M}/drivers/computers/bbc)
 elseif(GAME STREQUAL "apple2gs" OR GAME STREQUAL "macplus" OR GAME STREQUAL "macii" OR GAME STREQUAL "specnext"
        OR GAME STREQUAL "samcoupe")
     set(D ${M}/drivers/computers/${GAME})
@@ -258,6 +264,22 @@ elseif(GAME IN_LIST A2_GAMES OR GAME STREQUAL "apple2gs" OR GAME STREQUAL "macpl
         set(DEFS MUSASHI_HEAP_TABLES)   # (its 0.75 MB of opcode tables in the PSRAM)
         set(RAM_CODE macii_core.c.o via6522.c.o)
     endif()
+elseif(GAME IN_LIST ORIC_GAMES)
+    # the Oric (drivers/computers/oric): its ROMs from the microSD (oric_dspc.c)
+    list(FIND ORIC_GAMES ${GAME} ORIC_N)
+    set(SRCS ${D}/oric_pico.c ${D}/oric_core.c ${D}/oric_dspc.c ${M}/cpu/m6502/m65xx.c ${M}/machine/via6522.c
+             ${M}/machine/wd179x.c ${M}/machine/fdimg.c ${M}/sound/ay8910.c)
+    set(DEFS DSPC_MODEL=${ORIC_N})
+    set(RAM_CODE m65xx.c.o oric_core.c.o via6522.c.o ay8910.c.o)
+elseif(GAME IN_LIST BBC_GAMES)
+    if(NOT PIZERO STREQUAL "2350")
+        message(FATAL_ERROR "${GAME}: the RP2350-PiZero only (-DPIZERO=2350): its picture and ROMs need the RAM")
+    endif()
+    list(FIND BBC_GAMES ${GAME} BBC_N)
+    set(SRCS ${D}/bbc_pico.c ${D}/bbc_core.c ${D}/bbc_dspc.c ${M}/cpu/m6502/m65xx.c ${M}/machine/via6522.c
+             ${M}/machine/wd179x.c ${M}/machine/fdimg.c ${M}/sound/sn76496.c)
+    set(DEFS DSPC_MODEL=${BBC_N})
+    set(RAM_CODE m65xx.c.o bbc_core.c.o via6522.c.o sn76496.c.o)
 elseif(GAME IN_LIST ARCADES)
     # the arcades on the common frontend (drivers/arcades/arcades.mk)
     arc_sources(${GAME} ARC_SRCS ${M}/)

@@ -50,3 +50,24 @@ DSPC_APP_pcw8256 := pcw8256
 DSPC_SRC_pcw8512 := $(DSPC_PCW)
 DSPC_DEFS_pcw8512 := DSPC_MODEL=1
 DSPC_APP_pcw8512 := pcw8512
+DSPC_GAMES += oric1 orica
+DSPC_ORIC := drivers/computers/oric/oric_core.c drivers/computers/oric/oric_dspc.c cpu/m6502/m65xx.c machine/via6522.c \
+             machine/wd179x.c machine/fdimg.c sound/ay8910.c
+DSPC_SRC_oric1 := $(DSPC_ORIC)
+DSPC_DEFS_oric1 := DSPC_MODEL=0
+DSPC_APP_oric1 := oric
+DSPC_SRC_orica := $(DSPC_ORIC)
+DSPC_DEFS_orica := DSPC_MODEL=1
+DSPC_APP_orica := oric
+DSPC_GAMES += bbca bbcb bbcbp128
+DSPC_BBC := drivers/computers/bbc/bbc_core.c drivers/computers/bbc/bbc_dspc.c cpu/m6502/m65xx.c machine/via6522.c \
+            machine/wd179x.c machine/fdimg.c sound/sn76496.c
+DSPC_SRC_bbca := $(DSPC_BBC)
+DSPC_DEFS_bbca := DSPC_MODEL=0
+DSPC_APP_bbca := bbc
+DSPC_SRC_bbcb := $(DSPC_BBC)
+DSPC_DEFS_bbcb := DSPC_MODEL=1
+DSPC_APP_bbcb := bbc
+DSPC_SRC_bbcbp128 := $(DSPC_BBC)
+DSPC_DEFS_bbcbp128 := DSPC_MODEL=2
+DSPC_APP_bbcbp128 := bbc

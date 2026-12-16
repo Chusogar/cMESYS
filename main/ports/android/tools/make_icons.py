@@ -25,6 +25,9 @@ T = (0, 0, 0, 0)
 
 # 5x7 digits / letters for labels on the icons
 FONT = {
+    "O": [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+    "R": ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
+    "B": ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
     "1": ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
     "2": [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
     "F": ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
@@ -469,11 +472,35 @@ def launcher_exelv(size):
     return im.resize((size, size), Image.NEAREST)
 
 
+def launcher_oric(size):
+    """An Oric Atmos: the black wedge with the red top edge, its keys, ORIC in red."""
+    im, d = launcher_base()
+    d.polygon([(3, 52), (6, 26), (58, 26), (61, 52)], fill=(28, 28, 30, 255), outline=(120, 120, 126, 255))
+    d.rectangle([6, 26, 58, 28], fill=(200, 30, 36, 255))
+    keys_rows(d, 9, 42, 31, 5, (205, 205, 210, 255))
+    d.rectangle([16, 47, 46, 48], fill=(205, 205, 210, 255))
+    text(d, 8, 6, "ORIC", (230, 50, 50, 255), 2)
+    return im.resize((size, size), Image.NEAREST)
+
+
+def launcher_bbc(size):
+    """A BBC Micro: the beige case, the black keys and the red function keys,
+    "BBC" on it."""
+    im, d = launcher_base()
+    d.polygon([(3, 52), (5, 24), (59, 24), (61, 52)], fill=(214, 200, 168, 255), outline=(120, 110, 90, 255))
+    d.rectangle([9, 28, 44, 30], fill=(200, 40, 30, 255))
+    keys_rows(d, 9, 46, 33, 4, (40, 40, 42, 255))
+    d.rectangle([16, 48, 42, 49], fill=(40, 40, 42, 255))
+    d.rectangle([50, 30, 55, 46], fill=(150, 120, 60, 255))
+    text(d, 14, 6, "BBC", W, 2)
+    return im.resize((size, size), Image.NEAREST)
+
+
 LAUNCHERS = {"ql": icon_launcher, "zxspec": launcher_zxspec, "cpc": launcher_cpc, "c64": launcher_c64,
              "msx": launcher_msx, "lynx": launcher_lynx, "amiga": launcher_amiga, "atarist": launcher_atarist,
              "apple2": launcher_apple2, "apple2gs": launcher_apple2gs, "macplus": launcher_macplus,
              "macii": launcher_macii, "specnext": launcher_specnext, "samcoupe": launcher_samcoupe, "exelv": launcher_exelv,
-             "arcade": launcher_arcade}
+             "oric": launcher_oric, "bbc": launcher_bbc, "arcade": launcher_arcade}
 
 
 ICONS = {

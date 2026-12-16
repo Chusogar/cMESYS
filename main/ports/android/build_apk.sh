@@ -3,7 +3,7 @@
 #
 #   main/ports/android/build_apk.sh [machine ...]       (from anywhere)
 #
-# machines: ql zxspec cpc c64 msx lynx amiga atarist apple2 apple2gs macplus macii specnext samcoupe exelv and the consoles of
+# machines: ql zxspec cpc c64 msx lynx amiga atarist apple2 apple2gs macplus macii specnext samcoupe exelv oric bbc and the consoles of
 # main/drivers/consoles/consoles.mk (default: all of them), each one as
 # dist/<machine>_android.apk (package com.chusogar.cmesys.<machine>).
 #
@@ -45,7 +45,7 @@ done
 [ -f "$JAR" ] || { echo "missing android.jar (apt install android-sdk-platform-23)" >&2; exit 1; }
 
 CONSOLES="$(sed -n 's/^CONSOLES := //p' "$M/drivers/consoles/consoles.mk")"
-MACHINES="${*:-ql zxspec cpc c64 msx lynx amiga atarist apple2 apple2gs macplus macii specnext samcoupe exelv $CONSOLES}"
+MACHINES="${*:-ql zxspec cpc c64 msx lynx amiga atarist apple2 apple2gs macplus macii specnext samcoupe exelv oric bbc $CONSOLES}"
 RES_INC="$(clang -print-resource-dir)/include"
 JDK_INC="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")/include"
 mkdir -p "$OUTBASE" "$ROOT/dist"
@@ -84,6 +84,10 @@ sources() {
                   $M/machine/zxn_dma.c $M/machine/blkfile.c" ;;
         exelv) echo "$C/exelv/exelv_core.c $C/exelv/exelv_tape.c $M/cpu/tms7000/tms7000.c $M/video/tms3556.c
                   $M/sound/tms5220.c $M/drivers/consoles/common/cons_util.c" ;;
+        oric) echo "$C/oric/oric_core.c $M/cpu/m6502/m65xx.c $M/machine/via6522.c $M/machine/wd179x.c
+                  $M/machine/fdimg.c $M/sound/ay8910.c" ;;
+        bbc) echo "$C/bbc/bbc_core.c $M/cpu/m6502/m65xx.c $M/machine/via6522.c $M/machine/wd179x.c
+                  $M/machine/fdimg.c $M/sound/sn76496.c" ;;
         samcoupe) echo "$C/samcoupe/samcoupe_core.c $M/cpu/z80dsp/z80dsp.c $M/sound/saa1099.c $M/machine/wd1772.c
                   $M/machine/sam_disk.c $M/machine/sam_tape.c" ;;
         atarist) echo "$C/atarist/st_core.c $C/atarist/st_mfp.c $C/atarist/st_floppy.c $C/atarist/m68k_tables.c
@@ -98,7 +102,7 @@ sources() {
                     echo "$M/$v"
                 done
             else
-                echo "unknown machine: $1 (ql zxspec cpc c64 msx lynx amiga atarist apple2 apple2gs macplus macii specnext samcoupe exelv $CONSOLES)" >&2; exit 1
+                echo "unknown machine: $1 (ql zxspec cpc c64 msx lynx amiga atarist apple2 apple2gs macplus macii specnext samcoupe exelv oric bbc $CONSOLES)" >&2; exit 1
             fi ;;
     esac
 }

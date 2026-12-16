@@ -26,6 +26,10 @@ gen_roms_ql.py, written as plain binaries that the app gives its core.
   exelv    roms/<exl100|exeltel>/main.rom, sub.rom, sys.rom (roms/exl100, roms/exeltel: MAME's sets)
   amiga   roms/kick13.rom (required), kick12.rom, kick204.rom, kick31.rom (roms/amiga:
           the MAME a500 set, its .zip as it is)
+  oric    roms/<oric1|orica>/basic.rom (+ microdisc.rom: the Atmos; roms/oric1, roms/orica,
+          roms/oric_microdisc: MAME's sets)
+  bbc     roms/<bbca|bbcb|bbcbp128>/os.rom, basic.rom, dfs.rom, saa5050.rom (roms/bbca, bbcb,
+          bbcbp128, saa5050: MAME's sets; the B+'s os.rom is bpos2, 32 KB, BASIC in it)
   atarist roms/tos104.rom, tos102.rom, tos100.rom, etos.rom (at least one; roms/atarist: the MAME st
           set's .zip or its files, EmuTOS's etos192*.img)
 """
@@ -55,6 +59,26 @@ def computers(machine_set, romdir, out, names):
         if data is None:
             if required:
                 print("  %s: %s not in %s: the app will look for it in its roms folder" % (machine_set, sym, romdir))
+            continue
+        write(os.path.join(out, name), data)
+        found.append(name)
+    return found
+
+
+def plain(roms, dirs, out, entries):
+    """entries: (asset name, size, [(file, crc or None)], required) found in any of roms/<dirs>"""
+    import gen_roms_computers as g
+    files = {}
+    for d in dirs:
+        for k, v in g.open_dir(os.path.join(roms, d)).items():
+            files.setdefault(k, v)
+    found = []
+    for name, size, cands, required in entries:
+        with redirect_stdout(io.StringIO()):
+            src, data = g.find(files, cands, size)
+        if data is None:
+            if required:
+                print("  %s: %s not in roms/%s: the app will look for it in its roms folder" % (dirs[0], name, dirs[0]))
             continue
         write(os.path.join(out, name), data)
         found.append(name)
@@ -205,6 +229,28 @@ def main():
             if os.path.isdir(d):
                 found += [model + "/" + n for n in computers(model, d, os.path.join(out, "roms", model),
                                                              ["main.rom", "sub.rom", "sys.rom"])]
+    elif machine == "oric":
+        found = []
+        if os.path.isdir(os.path.join(roms, "oric1")):
+            found += plain(roms, ["oric1"], out, [("roms/oric1/basic.rom", 0x4000, [("basic10.rom", 0xf18710b4)], True)])
+        if os.path.isdir(os.path.join(roms, "orica")):
+            found += plain(roms, ["orica", "oric_microdisc"], out,
+                           [("roms/orica/basic.rom", 0x4000, [("basic11b.rom", 0xc3a92bef)], True),
+                            ("roms/orica/microdisc.rom", 0x2000, [("microdis.rom", 0xa9664a9c)], False)])
+    elif machine == "bbc":
+        found = []
+        saa = ("saa5050.rom", 960, [("saa5050", 0x201490f3)], True)
+        for model in ("bbca", "bbcb"):
+            if os.path.isdir(os.path.join(roms, model)):
+                e = [("os.rom", 0x4000, [("os12.rom", 0x3c14fc70)], True),
+                     ("basic.rom", 0x4000, [("basic2.rom", 0x79434781)], True), saa]
+                if model == "bbcb":
+                    e.append(("dfs.rom", 0x2000, [("dfs090.rom", 0x3ce609cf)], False))
+                found += plain(roms, [model, "saa5050"], out, [("roms/%s/%s" % (model, n), z, c, r) for n, z, c, r in e])
+        if os.path.isdir(os.path.join(roms, "bbcbp128")):
+            e = [("os.rom", 0x8000, [("bpos2.ic71", 0x9f356396)], True),
+                 ("dfs.rom", 0x4000, [("ddfs223.rom", 0x7891f9b7)], False), saa]
+            found += plain(roms, ["bbcbp128", "saa5050"], out, [("roms/bbcbp128/" + n, z, c, r) for n, z, c, r in e])
     elif machine == "samcoupe":
         found = computers("samcoupe", os.path.join(roms, "samcoupe"), out, ["roms/sam.rom"])
     elif machine == "macii":
