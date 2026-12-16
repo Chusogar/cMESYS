@@ -32,7 +32,9 @@ jobs:
           web="$web $(sed -n 's/^CONSOLES := //p' main/drivers/consoles/consoles.mk)"
           web="$web $(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk)"
           web=$(printf '%s\n' $web | awk '!seen[$0]++')
-          n=$(echo "$web" | wc -l); per=$(( (n + 15) / 16 ))
+          arc=$(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk | tr ' ' '\n')
+          web=$(printf '%s\n' $web | grep -vxF $(printf -- '-e %s ' $arc))
+          n=$(echo "$web" | wc -l); per=$(( (n + 7) / 8 ))
           echo "web=$(echo "$web" | xargs -n $per echo | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 
   cyd:
