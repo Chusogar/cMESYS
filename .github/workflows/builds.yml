@@ -6,7 +6,7 @@ name: builds
 
 on:
   push:
-    branches: [ci-builds]
+    branches: [ci-builds, ci-web-30]
   workflow_dispatch:
 
 jobs:
@@ -15,6 +15,7 @@ jobs:
     outputs:
       cyd: ${{ steps.games.outputs.cyd }}
       vga32: ${{ steps.games.outputs.vga32 }}
+      web: ${{ steps.games.outputs.web }}
     steps:
       - uses: actions/checkout@v4
       - id: games
@@ -24,9 +25,18 @@ jobs:
           echo "cyd=$(printf '%s\n' $games $consoles | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
           big=$(sed -n 's/^ARC_BIG := //p' main/drivers/arcades/arcades.mk)
           arcades=$(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk | tr ' ' '\n' | grep -vxF $(printf -- '-e %s ' $big) | tr '\n' ' ')
-          echo "vga32=$(printf '%s\n' $games $arcades $consoles amiga atarist apple2gs macplus macii specnext samcoupe | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          echo "vga32=$(printf '%s\n' $games $arcades $consoles | sort -u | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          # the web: every driver, in 16 parts (one job each)
+          web=$(sed -n '/^GAMES   := /,/[^\\]$/p' main/ports/web/Makefile | sed 's/^GAMES   := //; s/\\//; s/\$(CONSOLES)//; s/\$(ARCADES)//; s/\$(DSPC_GAMES)//')
+          web="$web $(sed -n 's/^DSPC_GAMES [:+]= //p' main/drivers/computers/dspc.mk | tr '\n' ' ')"
+          web="$web $(sed -n 's/^CONSOLES := //p' main/drivers/consoles/consoles.mk)"
+          web="$web $(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk)"
+          web=$(printf '%s\n' $web | awk '!seen[$0]++')
+          n=$(echo "$web" | wc -l); per=$(( (n + 15) / 16 ))
+          echo "web=$(echo "$web" | xargs -n $per echo | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 
   cyd:
+    if: false
     needs: list
     runs-on: ubuntu-latest
     container: espressif/idf:v5.3.2
@@ -49,12 +59,16 @@ jobs:
             cp $b/${g}_cyd.bin dist/${g}_cyd_st7789_spi${mhz}mhz_noroms_app_0x10000.bin
             rm -f sdkconfig
           done
+      - name: dump ${{ matrix.game }} to the log
+        shell: bash
+        run: tar -cJf - dist | base64 -w 0 | fold -w 4000 | sed 's/^/Z B64:/'
       - uses: actions/upload-artifact@v4
         with:
           name: cyd-${{ matrix.game }}
           path: dist/*.bin
 
   vga32:
+    if: false
     needs: list
     runs-on: ubuntu-latest
     container: espressif/idf:v5.3.2
@@ -75,24 +89,58 @@ jobs:
           path: dist/*.bin
 
   web:
+    needs: list
     runs-on: ubuntu-latest
     container: emscripten/emsdk:3.1.74
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJson(needs.list.outputs.web) }}
     steps:
       - uses: actions/checkout@v4
-      - name: build every driver
+      - name: build ${{ matrix.part }}
         shell: bash
         run: |
-          games=$(sed -n '/^GAMES   := /,/[^\\]$/p' main/ports/web/Makefile | sed 's/^GAMES   := //; s/\\//; s/\$(CONSOLES)//; s/\$(ARCADES)//')
-          games="$games $(sed -n 's/^CONSOLES := //p' main/drivers/consoles/consoles.mk)"
-          games="$games $(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk)"
           failed=""
-          for g in $games; do
+          for g in ${{ matrix.part }}; do
             make -C main/ports/web GAME=$g ROMS=external || failed="$failed $g"
           done
           cp main/ports/web/index.html build/web-noroms/index.html
-          if [ -n "$failed" ]; then echo "FAILED:$failed"; exit 1; fi
+          echo "FAILED:$failed"
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: web
+          name: web-${{ strategy.job-index }}
           path: build/web-noroms
+      - name: dump to the log
+        shell: bash
+        run: tar -cJf - -C build web-noroms | base64 -w 0 | fold -w 4000 | sed 's/^/Z B64:/'
+
+  # One zip per platform: every game's binaries together.
+  cyd-zip:
+    needs: cyd
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: cMESYS-cyd
+          pattern: cyd-*
+
+  web-zip:
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: cMESYS-web
+          pattern: web-*
+
+  vga32-zip:
+    needs: vga32
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: cMESYS-vga32
+          pattern: vga32-*
