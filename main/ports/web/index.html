@@ -10,6 +10,7 @@
       font: 16px/1.45 "Segoe UI", system-ui, sans-serif; }
     main { max-width: 40rem; margin: 3rem auto; padding: 0 1.25rem; }
     h1 { font-weight: 650; letter-spacing: -.02em; margin: 0 0 .35rem; }
+    h2 { font-weight: 600; margin: 0; font-size: 1.35rem; }
     p { opacity: .75; margin: 0 0 1.5rem; }
     ul { list-style: none; padding: 0; margin: 0; display: grid; gap: .55rem; }
     a { display: block; padding: .85rem 1rem; border-radius: 10px;
@@ -17,306 +18,384 @@
       border: 1px solid #242a36; }
     a:hover { border-color: #3d4a63; background: #1b2130; }
     small { display: block; opacity: .55; font-size: .8rem; margin-top: .2rem; }
+    .cats { display: grid; gap: .75rem; }
+    .cats a { padding: 1.25rem; font-size: 1.2rem; font-weight: 600; }
+    .cats small { font-weight: 400; }
+    .bar { display: flex; align-items: center; gap: .75rem; margin: 0 0 1rem; }
+    .bar a { padding: .45rem .8rem; font-size: .9rem; }
+    input { width: 100%; box-sizing: border-box; margin: 0 0 1rem; padding: .7rem 1rem;
+      border-radius: 10px; border: 1px solid #242a36; background: #11151c; color: inherit; font: inherit; }
+    input:focus { outline: none; border-color: #3d4a63; }
+    .list, li.hide { display: none; }
+    body.in .list.on { display: block; }
+    body.in .cats, body.in .intro { display: none; }
+    .none { opacity: .55; display: none; margin-top: 1rem; }
   </style>
 </head>
 <body>
 <main>
   <h1>cMESYS web</h1>
-  <p>Emscripten builds of every driver (same cores as SDL2 / CYD / RP2040). ROMs are compiled into each binary.</p>
+  <p class="intro">Emscripten builds of every driver (same cores as SDL2 / CYD / RP2040). Choose a category.</p>
+  <nav class="cats">
+    <a href="#computers">Computers<small>38 drivers</small></a>
+    <a href="#consoles">Consoles<small>20 drivers · consoles and handhelds</small></a>
+    <a href="#arcades">Arcade<small>234 drivers</small></a>
+  </nav>
+
+  <section class="list" id="computers" data-title="Computers">
   <ul>
-    <li><a href="indytemp.html">Indiana Jones and the Temple of Doom<small>Atari System 1 · 1985</small></a></li>
-    <li><a href="roadrunn.html">Road Runner<small>Atari System 1 · 1985</small></a></li>
-    <li><a href="gauntlet.html">Gauntlet<small>Atari · 1985</small></a></li>
-    <li><a href="outrun.html">OutRun<small>Sega · 1986</small></a></li>
-    <li><a href="snowbros.html">Snow Bros<small>Toaplan · 1990</small></a></li>
-    <li><a href="trackfld.html">Track &amp; Field<small>Konami · 1983</small></a></li>
-    <li><a href="pbobble.html">Puzzle Bobble<small>Taito B System · 1994</small></a></li>
-    <li><a href="retofinv.html">Return of the Invaders<small>Taito · 1985</small></a></li>
-    <li><a href="starwars.html">Star Wars / The Empire Strikes Back<small>Atari · 1983 / 1985 · F4: the other game</small></a></li>
-    <li><a href="robocop.html">RoboCop<small>Data East · 1988</small></a></li>
-    <li><a href="polepos.html">Pole Position<small>Namco · 1982</small></a></li>
-    <li><a href="polepos2.html">Pole Position II<small>Namco · 1983</small></a></li>
-    <li><a href="bombjack.html">Bomb Jack<small>Tehkan · 1984</small></a></li>
-    <li><a href="calorie.html">Calorie Kun vs Moguranian<small>Sega · 1986</small></a></li>
-    <li><a href="mrdo.html">Mr. Do!<small>Universal · 1982</small></a></li>
-    <li><a href="centiped.html">Centipede<small>Atari · 1980</small></a></li>
-    <li><a href="milliped.html">Millipede<small>Atari · 1982</small></a></li>
-    <li><a href="arkanoid.html">Arkanoid<small>Taito · 1986</small></a></li>
-    <li><a href="minivadr.html">Mini Vaders<small>Taito · 1990</small></a></li>
-    <li><a href="commando.html">Commando<small>Capcom · 1985</small></a></li>
-    <li><a href="gng.html">Ghosts'n Goblins<small>Capcom · 1985</small></a></li>
-    <li><a href="blktiger.html">Black Tiger<small>Capcom · 1987</small></a></li>
-    <li><a href="bionicc.html">Bionic Commando<small>Capcom · 1987</small></a></li>
-    <li><a href="atetris.html">Tetris<small>Atari Games · 1988</small></a></li>
-    <li><a href="bagman.html">Bagman<small>Valadon Automation · 1982</small></a></li>
-    <li><a href="ambush.html">Ambush<small>Nippon Amuse · 1983</small></a></li>
-    <li><a href="blueprnt.html">Blue Print<small>Bally Midway · 1982</small></a></li>
-    <li><a href="saturnzi.html">Saturn<small>Jaleco · 1983</small></a></li>
-    <li><a href="grasspin.html">Grasspin<small>Jaleco · 1983</small></a></li>
-    <li><a href="btime.html">BurgerTime<small>Data East · 1982</small></a></li>
-    <li><a href="lnc.html">Lock'n'Chase<small>Data East · 1981</small></a></li>
-    <li><a href="mmonkey.html">Minky Monkey<small>Technos · 1982</small></a></li>
-    <li><a href="shaolins.html">Shao-lin's Road<small>Konami · 1985</small></a></li>
-    <li><a href="mikie.html">Mikie<small>Konami · 1984</small></a></li>
-    <li><a href="galaxian.html">Galaxian<small>Namco · 1979</small></a></li>
-    <li><a href="mooncrst.html">Moon Cresta<small>Nichibutsu · 1980</small></a></li>
-    <li><a href="scramble.html">Scramble<small>Konami · 1981</small></a></li>
-    <li><a href="frogger.html">Frogger<small>Konami · 1981</small></a></li>
-    <li><a href="galaga.html">Galaga<small>Namco · 1981</small></a></li>
-    <li><a href="digdug.html">Dig Dug<small>Namco · 1982</small></a></li>
-    <li><a href="xevious.html">Xevious<small>Namco · 1982</small></a></li>
-    <li><a href="sxevious.html">Super Xevious<small>Namco · 1984</small></a></li>
-    <li><a href="bosco.html">Bosconian<small>Namco / Midway · 1981</small></a></li>
-    <li><a href="pirates.html">Pirates<small>NIX · 1994</small></a></li>
-    <li><a href="genix.html">Genix Family<small>NIX · 1994</small></a></li>
-    <li><a href="blockout.html">Block Out<small>Technos Japan · 1989</small></a></li>
-    <li><a href="bublbobl.html">Bubble Bobble<small>Taito · 1986</small></a></li>
-    <li><a href="renegade.html">Renegade<small>Technos Japan · 1986</small></a></li>
-    <li><a href="bankp.html">Bank Panic<small>Sanritsu / Sega · 1984</small></a></li>
-    <li><a href="combh.html">Combat Hawk<small>Sanritsu / Sega · 1987</small></a></li>
-    <li><a href="citycon.html">City Connection<small>Jaleco · 1985</small></a></li>
-    <li><a href="brkthru.html">Break Thru<small>Data East · 1986</small></a></li>
-    <li><a href="darwin.html">Darwin 4078<small>Data East · 1986</small></a></li>
-    <li><a href="appoooh.html">Appoooh<small>Sanritsu / Sega · 1984</small></a></li>
-    <li><a href="robowres.html">Robo Wres 2001<small>Sega · 1986</small></a></li>
-    <li><a href="tehkanwc.html">Tehkan World Cup<small>Tehkan · 1985</small></a></li>
-    <li><a href="tigerh.html">Tiger Heli<small>Toaplan / Taito · 1985</small></a></li>
-    <li><a href="wboy.html">Wonder Boy<small>Sega / Westone · 1986</small></a></li>
-    <li><a href="slapfght.html">Slap Fight<small>Toaplan / Taito · 1986</small></a></li>
-    <li><a href="pitfall2.html">Pitfall II<small>Sega · 1985</small></a></li>
-    <li><a href="teddybb.html">TeddyBoy Blues<small>Sega · 1985</small></a></li>
-    <li><a href="mrviking.html">Mr. Viking<small>Sega · 1984</small></a></li>
-    <li><a href="seganinj.html">Sega Ninja<small>Sega · 1985</small></a></li>
-    <li><a href="upndown.html">Up'n Down<small>Sega · 1983</small></a></li>
-    <li><a href="flicky.html">Flicky<small>Sega · 1984</small></a></li>
-    <li><a href="gardia.html">Gardia<small>Sega / Coreland · 1986</small></a></li>
-    <li><a href="wwfsstar.html">WWF Superstars<small>Technos Japan · 1989</small></a></li>
-    <li><a href="shadoww.html">Shadow Warriors<small>Tecmo · 1988</small></a></li>
-    <li><a href="chinagat.html">China Gate<small>Technos Japan / Taito · 1988</small></a></li>
-    <li><a href="ddragon.html">Double Dragon<small>Technos Japan · 1987</small></a></li>
-    <li><a href="ddragon2.html">Double Dragon II: The Revenge<small>Technos Japan · 1988</small></a></li>
-    <li><a href="armedf.html">Armed Formation<small>Nichibutsu · 1988</small></a></li>
-    <li><a href="terraf.html">Terra Force<small>Nichibutsu · 1987</small></a></li>
-    <li><a href="cclimbr2.html">Crazy Climber 2<small>Nichibutsu · 1988</small></a></li>
-    <li><a href="legion.html">Legion<small>Nichibutsu · 1987</small></a></li>
-    <li><a href="kungfum.html">Kung-Fu Master<small>Irem · 1984</small></a></li>
-    <li><a href="spelunkr.html">Spelunker<small>Irem · 1985</small></a></li>
-    <li><a href="spelunk2.html">Spelunker II: 23 no Kagi<small>Irem · 1986</small></a></li>
-    <li><a href="ldrun.html">Lode Runner<small>Irem · 1984</small></a></li>
-    <li><a href="ldrun2.html">Lode Runner II: The Bungeling Strikes Back<small>Irem · 1984</small></a></li>
-    <li><a href="rtype.html">R-Type<small>Irem · 1987</small></a></li>
-    <li><a href="hharry.html">Hammerin' Harry<small>Irem · 1990</small></a></li>
-    <li><a href="rtype2.html">R-Type II<small>Irem · 1989</small></a></li>
-    <li><a href="opwolf.html">Operation Wolf<small>Taito · 1987</small></a></li>
-    <li><a href="arabian.html">Arabian<small>Sun Electronics · 1983</small></a></li>
-    <li><a href="cabal.html">Cabal<small>TAD · 1988</small></a></li>
-    <li><a href="bloodbro.html">Blood Bros.<small>TAD · 1990</small></a></li>
-    <li><a href="skysmash.html">Sky Smasher<small>Nihon System · 1990</small></a></li>
-    <li><a href="defender.html">Defender<small>Williams · 1980</small></a></li>
-    <li><a href="mayday.html">Mayday<small>Hoei · 1980</small></a></li>
-    <li><a href="colony7.html">Colony 7<small>Taito · 1981</small></a></li>
-    <li><a href="stargate.html">Stargate<small>Williams · 1981</small></a></li>
-    <li><a href="robotron.html">Robotron: 2084<small>Williams · 1982</small></a></li>
-    <li><a href="joust.html">Joust<small>Williams · 1982</small></a></li>
-    <li><a href="elevator.html">Elevator Action<small>Taito · 1983</small></a></li>
-    <li><a href="junglek.html">Jungle King<small>Taito · 1982</small></a></li>
-    <li><a href="tron.html">Tron<small>Bally Midway · 1982</small></a></li>
-    <li><a href="shollow.html">Satan's Hollow<small>Bally Midway · 1982</small></a></li>
-    <li><a href="domino.html">Domino Man<small>Bally Midway · 1982</small></a></li>
-    <li><a href="wacko.html">Wacko<small>Bally Midway · 1982</small></a></li>
-    <li><a href="tapper.html">Tapper<small>Bally Midway · 1983</small></a></li>
-    <li><a href="dotron.html">Discs of Tron<small>Bally Midway · 1983</small></a></li>
-    <li><a href="timber.html">Timber<small>Bally Midway · 1984</small></a></li>
-    <li><a href="depthch.html">Depthcharge<small>Gremlin · 1977</small></a></li>
-    <li><a href="safari.html">Safari<small>Gremlin · 1977</small></a></li>
-    <li><a href="frogs.html">Frogs<small>Gremlin · 1978</small></a></li>
-    <li><a href="sspaceat.html">Space Attack<small>Sega · 1979</small></a></li>
-    <li><a href="sspacaho.html">Space Attack / Head On<small>Sega · 1979</small></a></li>
-    <li><a href="headon.html">Head On<small>Gremlin · 1979</small></a></li>
-    <li><a href="headon2.html">Head On 2<small>Sega · 1979</small></a></li>
-    <li><a href="headon2s.html">Head On 2 (Sidam)<small>bootleg · 1979</small></a></li>
-    <li><a href="invho2.html">Invinco / Head On 2<small>Sega · 1979</small></a></li>
-    <li><a href="nsub.html">N-Sub<small>Sega · 1980</small></a></li>
-    <li><a href="samurai.html">Samurai<small>Sega · 1980</small></a></li>
-    <li><a href="invinco.html">Invinco<small>Sega · 1979</small></a></li>
-    <li><a href="invds.html">Invinco / Deep Scan<small>Sega · 1979</small></a></li>
-    <li><a href="tranqgun.html">Tranquillizer Gun<small>Sega · 1980</small></a></li>
-    <li><a href="spacetrk.html">Space Trek<small>Sega · 1980</small></a></li>
-    <li><a href="carnival.html">Carnival<small>Sega · 1980</small></a></li>
-    <li><a href="brdrline.html">Borderline<small>Sega · 1981</small></a></li>
-    <li><a href="digger.html">Digger<small>Sega · 1980</small></a></li>
-    <li><a href="pulsar.html">Pulsar<small>Sega · 1981</small></a></li>
-    <li><a href="heiankyo.html">Heiankyo Alien<small>Denki Onkyo · 1979</small></a></li>
-    <li><a href="alphaho.html">Alpha Fighter / Head On<small>Data East · 1980</small></a></li>
-    <li><a href="asteroid.html">Asteroids<small>Atari · 1979</small></a></li>
-    <li><a href="baraduke.html">Baraduke<small>Namco · 1985</small></a></li>
-    <li><a href="metrocrs.html">Metro-Cross<small>Namco · 1985</small></a></li>
-    <li><a href="punchout.html">Punch-Out!!<small>Nintendo · 1984</small></a></li>
-    <li><a href="skullxbo.html">Skull & Crossbones<small>Atari Games · 1989</small></a></li>
-    <li><a href="shuuz.html">Shuuz<small>Atari Games · 1990</small></a></li>
-    <li><a href="tnk3.html">T.N.K. III<small>SNK · 1985</small></a></li>
-    <li><a href="aso.html">ASO - Armored Scrum Object<small>SNK · 1985</small></a></li>
-    <li><a href="ikari.html">Ikari Warriors<small>SNK · 1986</small></a></li>
-    <li><a href="athena.html">Athena<small>SNK · 1986</small></a></li>
-    <li><a href="actfancr.html">Act-Fancer<small>Data East · 1989</small></a></li>
-    <li><a href="sentetst.html">Sente Diagnostic Cartridge<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="cshift.html">Chicken Shift<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="hattrick.html">Hat Trick<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="gghost.html">Goalie Ghost<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="otwalls.html">Off the Wall<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="snakepit.html">Snake Pit<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="triviag1.html">Trivial Pursuit (Genus I)<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="snakjack.html">Snacks'n Jaxson<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="stocker.html">Stocker<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="triviabb.html">Trivial Pursuit (Baby Boomer Edition)<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="triviag2.html">Trivial Pursuit (Genus II Edition)<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="triviayp.html">Trivial Pursuit (Young Players Edition)<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="triviasp.html">Trivial Pursuit (All Star Sports Edition)<small>Bally/Sente · 1984</small></a></li>
-    <li><a href="gimeabrk.html">Gimme A Break<small>Bally/Sente · 1985</small></a></li>
-    <li><a href="minigolf.html">Mini Golf<small>Bally/Sente · 1985</small></a></li>
-    <li><a href="teamht.html">Team Hat Trick<small>Bally/Sente · 1985</small></a></li>
-    <li><a href="grudge.html">Grudge Match<small>Bally/Sente · 1985</small></a></li>
-    <li><a href="triviaes.html">Trivial Pursuit (Spanish Edition)<small>Bally/Sente · 1987</small></a></li>
-    <li><a href="toggle.html">Toggle<small>Bally/Sente · 1985</small></a></li>
-    <li><a href="nstocker.html">Night Stocker<small>Bally/Sente · 1986</small></a></li>
-    <li><a href="sfootbal.html">Street Football<small>Bally/Sente · 1986</small></a></li>
-    <li><a href="spiker.html">Spiker<small>Bally/Sente · 1986</small></a></li>
-    <li><a href="stompin.html">Stompin'<small>Bally/Sente · 1986</small></a></li>
-    <li><a href="nametune.html">Name That Tune<small>Bally/Sente · 1986</small></a></li>
-    <li><a href="rescraid.html">Rescue Raider<small>Bally/Sente · 1987</small></a></li>
-    <li><a href="ajax.html">Ajax<small>Konami · 1987</small></a></li>
-    <li><a href="aliens.html">Aliens<small>Konami · 1990</small></a></li>
-    <li><a href="simpsons.html">The Simpsons<small>Konami · 1991</small></a></li>
-    <li><a href="baddudes.html">Bad Dudes vs. Dragonninja<small>Data East · 1988</small></a></li>
-    <li><a href="drgninja.html">Dragonninja<small>Data East · 1988</small></a></li>
-    <li><a href="hippodrm.html">Hippodrome<small>Data East · 1989</small></a></li>
-    <li><a href="slyspy.html">Sly Spy<small>Data East · 1989</small></a></li>
-    <li><a href="secretag.html">Secret Agent<small>Data East · 1989</small></a></li>
-    <li><a href="bouldash.html">Boulder Dash / Boulder Dash Part 2<small>Data East · 1990</small></a></li>
-    <li><a href="cninja.html">Caveman Ninja<small>Data East · 1991</small></a></li>
-    <li><a href="boogwing.html">Boogie Wings<small>Data East · 1992</small></a></li>
-    <li><a href="robocop2.html">Robocop 2<small>Data East · 1991</small></a></li>
-    <li><a href="paperboy.html">Paperboy<small>Atari Games · 1984</small></a></li>
-    <li><a href="720.html">720 Degrees<small>Atari Games · 1986</small></a></li>
-    <li><a href="ssprint.html">Super Sprint<small>Atari Games · 1986</small></a></li>
-    <li><a href="apb.html">APB - All Points Bulletin<small>Atari Games · 1987</small></a></li>
-    <li><a href="hangon.html">Hang-On<small>Sega · 1985</small></a></li>
-    <li><a href="enduror.html">Enduro Racer<small>Sega · 1986</small></a></li>
-    <li><a href="sharrier.html">Space Harrier<small>Sega · 1985</small></a></li>
-    <li><a href="fantzone.html">Fantasy Zone<small>Sega · 1986</small></a></li>
-    <li><a href="shinobi.html">Shinobi<small>Sega · 1987</small></a></li>
-    <li><a href="s16tetris.html">Tetris (Sega)<small>Sega · 1988</small></a></li>
-    <li><a href="altbeast.html">Altered Beast<small>Sega · 1988</small></a></li>
-    <li><a href="alexkidd.html">Alex Kidd: The Lost Stars<small>Sega · 1986</small></a></li>
-    <li><a href="aliensyn.html">Alien Syndrome<small>Sega · 1987</small></a></li>
-    <li><a href="wb3.html">Wonder Boy III: Monster Lair<small>Sega / Westone · 1988</small></a></li>
-    <li><a href="goldnaxe.html">Golden Axe<small>Sega · 1989</small></a></li>
-    <li><a href="ddux.html">Dynamite Dux<small>Sega · 1989</small></a></li>
-    <li><a href="eswat.html">E-Swat<small>Sega · 1989</small></a></li>
-    <li><a href="passsht.html">Passing Shot<small>Sega · 1988</small></a></li>
-    <li><a href="aurail.html">Aurail<small>Sega / Westone · 1990</small></a></li>
-    <li><a href="riotcity.html">Riot City<small>Sega / Westone · 1991</small></a></li>
-    <li><a href="sdi.html">SDI - Strategic Defense Initiative<small>Sega · 1987</small></a></li>
-    <li><a href="cotton.html">Cotton<small>Sega / Success · 1991</small></a></li>
-    <li><a href="bayroute.html">Bay Route<small>Sega / Sunsoft · 1989</small></a></li>
-    <li><a href="sonicbom.html">Sonic Boom<small>Sega · 1987</small></a></li>
-    <li><a href="timescan.html">Time Scanner<small>Sega · 1987</small></a></li>
-    <li><a href="astorm.html">Alien Storm<small>Sega · 1990</small></a></li>
-    <li><a href="bloxeed.html">Bloxeed<small>Sega / Elorg · 1990</small></a></li>
-    <li><a href="cltchitr.html">Clutch Hitter<small>Sega · 1991</small></a></li>
-    <li><a href="ddcrew.html">D. D. Crew<small>Sega · 1991</small></a></li>
-    <li><a href="desertbr.html">Desert Breaker<small>Sega · 1992</small></a></li>
-    <li><a href="hamaway.html">Hammer Away<small>Sega / Santos · 1991</small></a></li>
-    <li><a href="lghost.html">Laser Ghost<small>Sega · 1990</small></a></li>
-    <li><a href="mwalk.html">Michael Jackson's Moonwalker<small>Sega · 1990</small></a></li>
-    <li><a href="shdancer.html">Shadow Dancer<small>Sega · 1989</small></a></li>
-    <li><a href="wwallyj.html">Wally wo Sagase!<small>Sega · 1992</small></a></li>
-    <li><a href="aburner2.html">After Burner II<small>Sega · 1987</small></a></li>
-    <li><a href="aburner.html">After Burner<small>Sega · 1987</small></a></li>
-    <li><a href="rastan.html">Rastan<small>Taito · 1987</small></a></li>
-    <li><a href="badlands.html">Bad Lands<small>Atari Games · 1989</small></a></li>
-    <li><a href="peterpak.html">Peter Pack Rat<small>Atari Games · 1984</small></a></li>
-    <li><a href="marble.html">Marble Madness<small>Atari Games · 1984</small></a></li>
-    <li><a href="ghouls.html">Ghouls'n Ghosts<small>Capcom · 1988</small></a></li>
-    <li><a href="ffight.html">Final Fight<small>Capcom · 1989</small></a></li>
-    <li><a href="kod.html">The King of Dragons<small>Capcom · 1991</small></a></li>
-    <li><a href="sf2.html">Street Fighter II<small>Capcom · 1991</small></a></li>
-    <li><a href="strider.html">Strider<small>Capcom · 1989</small></a></li>
-    <li><a href="3wonders.html">Three Wonders<small>Capcom · 1991</small></a></li>
-    <li><a href="captcomm.html">Captain Commando<small>Capcom · 1991</small></a></li>
-    <li><a href="knights.html">Knights of the Round<small>Capcom · 1991</small></a></li>
-    <li><a href="sf2ce.html">Street Fighter II' Champion Edition<small>Capcom · 1992</small></a></li>
-    <li><a href="dino.html">Cadillacs and Dinosaurs<small>Capcom · 1993</small></a></li>
-    <li><a href="punisher.html">The Punisher<small>Capcom · 1993</small></a></li>
-    <li><a href="willow.html">Willow<small>Capcom · 1989</small></a></li>
-    <li><a href="1941.html">1941: Counter Attack<small>Capcom · 1990</small></a></li>
-    <li><a href="nemo.html">Nemo<small>Capcom · 1990</small></a></li>
-    <li><a href="mslug.html">Metal Slug<small>Nazca / SNK · 1996</small></a></li>
-    <li><a href="mslug2.html">Metal Slug 2<small>SNK · 1998</small></a></li>
-    <li><a href="kof94.html">The King of Fighters '94<small>SNK · 1994</small></a></li>
-    <li><a href="swtrilgy.html">Star Wars Trilogy Arcade<small>Sega / LucasArts · 1998</small></a></li>
-    <li><a href="ql.html">Sinclair QL<small>computer · 1984</small></a></li>
-    <li><a href="spectrum48.html">ZX Spectrum 48K<small>computer · 1982 · tape .tap/.tzx/.csw/.pzx · .sna/.z80/.rzx</small></a></li>
-    <li><a href="spectrum128.html">ZX Spectrum 128K<small>computer · 1985 · tape · .sna/.z80/.rzx · IF2 .rom</small></a></li>
-    <li><a href="plus3.html">ZX Spectrum +3<small>computer · 1987 · .dsk · tape · .sna/.z80/.rzx</small></a></li>
-    <li><a href="pentagon.html">Pentagon 128<small>ZX clone · .trd/.scl · tape · .sna/.z80/.rzx</small></a></li>
-    <li><a href="pentagon1024.html">Pentagon 1024<small>ZX clone · .trd/.scl · tape · .sna/.z80/.rzx</small></a></li>
-    <li><a href="scorpion.html">Scorpion<small>ZX clone · .trd/.scl · tape · .sna/.z80/.rzx</small></a></li>
     <li><a href="cpc6128.html">Amstrad CPC 6128<small>computer · 1985 · .dsk · tape .cdt/.tzx/.csw · .sna</small></a></li>
-    <li><a href="c64.html">Commodore 64<small>computer · 1982 · .d64/.g64 · .tap · .prg/.t64</small></a></li>
-    <li><a href="lynx.html">Atari Lynx<small>handheld · 1989 · .lnx/.lyx/.o</small></a></li>
-    <li><a href="msx1.html">MSX<small>computer · 1983 · cartridges .rom · .dsk · .cas/.tsx</small></a></li>
-    <li><a href="msx2.html">MSX2<small>computer · 1985 · cartridges .rom · .dsk · .cas/.tsx</small></a></li>
-    <li><a href="amiga.html">Commodore Amiga 500<small>computer · 1987 · .adf · mouse: click the picture</small></a></li>
-    <li><a href="atarist.html">Atari 1040ST<small>computer · 1986 · TOS 1.04 · .st/.msa/.stx · mouse: click the picture</small></a></li>
+    <li><a href="pcw8256.html">Amstrad PCW 8256<small>computer · 1985 · disks .dsk · F11 menu</small></a></li>
+    <li><a href="pcw8512.html">Amstrad PCW 8512<small>computer · 1985 · disks .dsk · F11 menu</small></a></li>
     <li><a href="apple2.html">Apple II<small>computer · 1977 · Integer BASIC · .dsk · .do · .po · .nib</small></a></li>
     <li><a href="apple2p.html">Apple II+<small>computer · 1979 · .dsk · .do · .po · .nib</small></a></li>
     <li><a href="apple2e.html">Apple IIe<small>computer · 1983 · 80 columns · .dsk · .do · .po · .nib</small></a></li>
     <li><a href="apple2ee.html">Apple IIe Enhanced<small>computer · 1985 · 65C02 · .dsk · .do · .po · .nib</small></a></li>
     <li><a href="apple2gs.html">Apple IIGS<small>computer · 1989 · ROM 03 · .po · .2mg · .hdv · mouse: click the picture</small></a></li>
-    <li><a href="macplus.html">Macintosh Plus<small>computer · 1986 · 800K / 1.44MB .dsk · SCSI .img · mouse: click the picture</small></a></li>
-    <li><a href="macii.html">Macintosh II<small>computer · 1987 · SCSI .img · mouse: click the picture</small></a></li>
-    <li><a href="specnext.html">ZX Spectrum Next<small>computer · 2017 · SD card .img (NextZXOS) · .nex</small></a></li>
-    <li><a href="samcoupe.html">SAM Coupé<small>computer · 1989 · .mgt · .dsk · .sdf · .tap · .tzx · F11 menu, F9 boots</small></a></li>
-    <li><a href="exl100.html">Exelvision EXL-100<small>computer · 1984 · cartridges .bin .rom · cassettes .k7 .wav · F9 menu</small></a></li>
-    <li><a href="exeltel.html">Exelvision EXELTEL<small>computer · 1986 · its telematics system · cartridges and cassettes · F9 menu</small></a></li>
-    <li><a href="zx81.html">Sinclair ZX81<small>computer · 1981 · programs .p · F11 menu</small></a></li>
-    <li><a href="zx80.html">Sinclair ZX80<small>computer · 1980 · BASIC in ROM · F11 menu</small></a></li>
-    <li><a href="vic20.html">Commodore VIC-20 (PAL)<small>computer · 1981 · .prg, cartridges · F11 menu</small></a></li>
-    <li><a href="vic20n.html">Commodore VIC-20 (NTSC)<small>computer · 1981 · .prg, cartridges · F11 menu</small></a></li>
-    <li><a href="plus4.html">Commodore Plus/4<small>computer · 1984 · .prg · F11 menu</small></a></li>
-    <li><a href="c16.html">Commodore 16<small>computer · 1984 · .prg · F11 menu</small></a></li>
-    <li><a href="c128.html">Commodore 128<small>computer · 1985 · C128 mode, 40 columns · .prg · F11 menu</small></a></li>
+    <li><a href="atarist.html">Atari 1040ST<small>computer · 1986 · TOS 1.04 · .st/.msa/.stx · mouse: click the picture</small></a></li>
     <li><a href="a800.html">Atari 800<small>computer · 1979 · disks .atr · F11 menu</small></a></li>
-    <li><a href="a800xl.html">Atari 800XL<small>computer · 1983 · disks .atr · F11 menu</small></a></li>
     <li><a href="a800xe.html">Atari 800XE<small>computer · 1985 · disks .atr · F11 menu</small></a></li>
-    <li><a href="pcw8256.html">Amstrad PCW 8256<small>computer · 1985 · disks .dsk · F11 menu</small></a></li>
-    <li><a href="pcw8512.html">Amstrad PCW 8512<small>computer · 1985 · disks .dsk · F11 menu</small></a></li>
-    <li><a href="oric1.html">Tangerine Oric-1<small>computer · 1983 · cassettes .tap · F11 menu</small></a></li>
-    <li><a href="orica.html">Oric Atmos<small>computer · 1984 · cassettes .tap · Microdisc .dsk · F11 menu</small></a></li>
+    <li><a href="a800xl.html">Atari 800XL<small>computer · 1983 · disks .atr · F11 menu</small></a></li>
+    <li><a href="bbcbp128.html">BBC Micro B+ 128<small>computer · 1985 · shadow RAM · discs .ssd .dsd (1770 DFS) · F11 menu</small></a></li>
     <li><a href="bbca.html">BBC Micro Model A<small>computer · 1981 · MODE 0-7 · F11 menu</small></a></li>
     <li><a href="bbcb.html">BBC Micro Model B<small>computer · 1981 · discs .ssd .dsd (8271 DFS) · F11 menu</small></a></li>
-    <li><a href="bbcbp128.html">BBC Micro B+ 128<small>computer · 1985 · shadow RAM · discs .ssd .dsd (1770 DFS) · F11 menu</small></a></li>
-    <li><a href="sg1000.html">Sega SG-1000<small>console · 1983 · .sg/.sc/.bin</small></a></li>
-    <li><a href="coleco.html">ColecoVision<small>console · 1982 · .col/.rom/.bin · BIOS needed</small></a></li>
-    <li><a href="pv2000.html">Casio PV-2000<small>console · 1983 · .bin/.rom · BIOS needed</small></a></li>
-    <li><a href="pv1000.html">Casio PV-1000<small>console · 1983 · .bin/.rom</small></a></li>
-    <li><a href="sms.html">Sega Master System<small>console · 1985 · .sms/.bin/.rom</small></a></li>
-    <li><a href="gamegear.html">Sega Game Gear<small>handheld · 1990 · .gg/.bin</small></a></li>
-    <li><a href="nes.html">Nintendo NES<small>console · 1983 · .nes</small></a></li>
+    <li><a href="c128.html">Commodore 128<small>computer · 1985 · C128 mode, 40 columns · .prg · F11 menu</small></a></li>
+    <li><a href="c16.html">Commodore 16<small>computer · 1984 · .prg · F11 menu</small></a></li>
+    <li><a href="c64.html">Commodore 64<small>computer · 1982 · .d64/.g64 · .tap · .prg/.t64</small></a></li>
+    <li><a href="amiga.html">Commodore Amiga 500<small>computer · 1987 · .adf · mouse: click the picture</small></a></li>
+    <li><a href="plus4.html">Commodore Plus/4<small>computer · 1984 · .prg · F11 menu</small></a></li>
+    <li><a href="vic20n.html">Commodore VIC-20 (NTSC)<small>computer · 1981 · .prg, cartridges · F11 menu</small></a></li>
+    <li><a href="vic20.html">Commodore VIC-20 (PAL)<small>computer · 1981 · .prg, cartridges · F11 menu</small></a></li>
+    <li><a href="exeltel.html">Exelvision EXELTEL<small>computer · 1986 · its telematics system · cartridges and cassettes · F9 menu</small></a></li>
+    <li><a href="exl100.html">Exelvision EXL-100<small>computer · 1984 · cartridges .bin .rom · cassettes .k7 .wav · F9 menu</small></a></li>
+    <li><a href="macii.html">Macintosh II<small>computer · 1987 · SCSI .img · mouse: click the picture</small></a></li>
+    <li><a href="macplus.html">Macintosh Plus<small>computer · 1986 · 800K / 1.44MB .dsk · SCSI .img · mouse: click the picture</small></a></li>
+    <li><a href="msx1.html">MSX<small>computer · 1983 · cartridges .rom · .dsk · .cas/.tsx</small></a></li>
+    <li><a href="msx2.html">MSX2<small>computer · 1985 · cartridges .rom · .dsk · .cas/.tsx</small></a></li>
+    <li><a href="orica.html">Oric Atmos<small>computer · 1984 · cassettes .tap · Microdisc .dsk · F11 menu</small></a></li>
+    <li><a href="samcoupe.html">SAM Coupé<small>computer · 1989 · .mgt · .dsk · .sdf · .tap · .tzx · F11 menu, F9 boots</small></a></li>
+    <li><a href="ql.html">Sinclair QL<small>computer · 1984</small></a></li>
+    <li><a href="zx80.html">Sinclair ZX80<small>computer · 1980 · BASIC in ROM · F11 menu</small></a></li>
+    <li><a href="zx81.html">Sinclair ZX81<small>computer · 1981 · programs .p · F11 menu</small></a></li>
+    <li><a href="oric1.html">Tangerine Oric-1<small>computer · 1983 · cassettes .tap · F11 menu</small></a></li>
+    <li><a href="plus3.html">ZX Spectrum +3<small>computer · 1987 · .dsk · tape · .sna/.z80/.rzx</small></a></li>
+    <li><a href="spectrum128.html">ZX Spectrum 128K<small>computer · 1985 · tape · .sna/.z80/.rzx · IF2 .rom</small></a></li>
+    <li><a href="spectrum48.html">ZX Spectrum 48K<small>computer · 1982 · tape .tap/.tzx/.csw/.pzx · .sna/.z80/.rzx</small></a></li>
+    <li><a href="specnext.html">ZX Spectrum Next<small>computer · 2017 · SD card .img (NextZXOS) · .nex</small></a></li>
+  </ul>
+  </section>
+
+  <section class="list" id="consoles" data-title="Consoles">
+  <ul>
     <li><a href="a2600.html">Atari 2600<small>console · 1977 · .a26/.bin/.rom</small></a></li>
     <li><a href="a7800.html">Atari 7800<small>console · 1986 · .a78/.bin</small></a></li>
-    <li><a href="vectrex.html">Vectrex<small>console · 1982 · .vec/.bin/.gam · BIOS needed</small></a></li>
-    <li><a href="gameboy.html">Nintendo Game Boy / Color<small>handheld · 1989 · .gb/.gbc/.cgb/.sgb</small></a></li>
-    <li><a href="pcengine.html">NEC PC Engine<small>console · 1987 · .pce/.bin</small></a></li>
-    <li><a href="scv.html">Epoch Super Cassette Vision<small>console · 1984 · .bin/.0/.rom · BIOS needed</small></a></li>
+    <li><a href="lynx.html">Atari Lynx<small>handheld · 1989 · .lnx/.lyx/.o</small></a></li>
     <li><a href="wonderswan.html">Bandai WonderSwan / Color<small>handheld · 1999 · .ws/.wsc/.pc2</small></a></li>
-    <li><a href="genesis.html">Sega Mega Drive / Genesis<small>console · 1988 · .md/.gen/.bin/.smd</small></a></li>
-    <li><a href="sega32x.html">Sega 32X<small>console · 1994 · .32x/.bin · BIOS needed</small></a></li>
-    <li><a href="snes.html">Super Nintendo<small>console · 1990 · .sfc/.smc/.swc/.fig</small></a></li>
+    <li><a href="pv1000.html">Casio PV-1000<small>console · 1983 · .bin/.rom</small></a></li>
+    <li><a href="pv2000.html">Casio PV-2000<small>console · 1983 · .bin/.rom · BIOS needed</small></a></li>
+    <li><a href="coleco.html">ColecoVision<small>console · 1982 · .col/.rom/.bin · BIOS needed</small></a></li>
+    <li><a href="scv.html">Epoch Super Cassette Vision<small>console · 1984 · .bin/.0/.rom · BIOS needed</small></a></li>
     <li><a href="gba.html">Game Boy Advance<small>handheld · 2001 · .gba/.agb/.bin · BIOS needed</small></a></li>
+    <li><a href="pcengine.html">NEC PC Engine<small>console · 1987 · .pce/.bin</small></a></li>
+    <li><a href="gameboy.html">Nintendo Game Boy / Color<small>handheld · 1989 · .gb/.gbc/.cgb/.sgb</small></a></li>
+    <li><a href="nes.html">Nintendo NES<small>console · 1983 · .nes</small></a></li>
+    <li><a href="sega32x.html">Sega 32X<small>console · 1994 · .32x/.bin · BIOS needed</small></a></li>
+    <li><a href="gamegear.html">Sega Game Gear<small>handheld · 1990 · .gg/.bin</small></a></li>
+    <li><a href="sms.html">Sega Master System<small>console · 1985 · .sms/.bin/.rom</small></a></li>
+    <li><a href="genesis.html">Sega Mega Drive / Genesis<small>console · 1988 · .md/.gen/.bin/.smd</small></a></li>
+    <li><a href="sg1000.html">Sega SG-1000<small>console · 1983 · .sg/.sc/.bin</small></a></li>
     <li><a href="psx.html">Sony PlayStation<small>console · 1994 · .bin/.img · BIOS needed</small></a></li>
+    <li><a href="snes.html">Super Nintendo<small>console · 1990 · .sfc/.smc/.swc/.fig</small></a></li>
+    <li><a href="vectrex.html">Vectrex<small>console · 1982 · .vec/.bin/.gam · BIOS needed</small></a></li>
   </ul>
+  </section>
+
+  <section class="list" id="arcades" data-title="Arcade">
+  <ul>
+    <li><a href="1941.html">1941: Counter Attack<small>Capcom · 1990</small></a></li>
+    <li><a href="720.html">720 Degrees<small>Atari Games · 1986</small></a></li>
+    <li><a href="actfancr.html">Act-Fancer<small>Data East · 1989</small></a></li>
+    <li><a href="aburner.html">After Burner<small>Sega · 1987</small></a></li>
+    <li><a href="aburner2.html">After Burner II<small>Sega · 1987</small></a></li>
+    <li><a href="ajax.html">Ajax<small>Konami · 1987</small></a></li>
+    <li><a href="alexkidd.html">Alex Kidd: The Lost Stars<small>Sega · 1986</small></a></li>
+    <li><a href="astorm.html">Alien Storm<small>Sega · 1990</small></a></li>
+    <li><a href="aliensyn.html">Alien Syndrome<small>Sega · 1987</small></a></li>
+    <li><a href="aliens.html">Aliens<small>Konami · 1990</small></a></li>
+    <li><a href="alphaho.html">Alpha Fighter / Head On<small>Data East · 1980</small></a></li>
+    <li><a href="altbeast.html">Altered Beast<small>Sega · 1988</small></a></li>
+    <li><a href="ambush.html">Ambush<small>Nippon Amuse · 1983</small></a></li>
+    <li><a href="apb.html">APB - All Points Bulletin<small>Atari Games · 1987</small></a></li>
+    <li><a href="appoooh.html">Appoooh<small>Sanritsu / Sega · 1984</small></a></li>
+    <li><a href="arabian.html">Arabian<small>Sun Electronics · 1983</small></a></li>
+    <li><a href="arkanoid.html">Arkanoid<small>Taito · 1986</small></a></li>
+    <li><a href="armedf.html">Armed Formation<small>Nichibutsu · 1988</small></a></li>
+    <li><a href="aso.html">ASO - Armored Scrum Object<small>SNK · 1985</small></a></li>
+    <li><a href="asteroid.html">Asteroids<small>Atari · 1979</small></a></li>
+    <li><a href="athena.html">Athena<small>SNK · 1986</small></a></li>
+    <li><a href="aurail.html">Aurail<small>Sega / Westone · 1990</small></a></li>
+    <li><a href="baddudes.html">Bad Dudes vs. Dragonninja<small>Data East · 1988</small></a></li>
+    <li><a href="badlands.html">Bad Lands<small>Atari Games · 1989</small></a></li>
+    <li><a href="bagman.html">Bagman<small>Valadon Automation · 1982</small></a></li>
+    <li><a href="bankp.html">Bank Panic<small>Sanritsu / Sega · 1984</small></a></li>
+    <li><a href="baraduke.html">Baraduke<small>Namco · 1985</small></a></li>
+    <li><a href="bayroute.html">Bay Route<small>Sega / Sunsoft · 1989</small></a></li>
+    <li><a href="bionicc.html">Bionic Commando<small>Capcom · 1987</small></a></li>
+    <li><a href="blktiger.html">Black Tiger<small>Capcom · 1987</small></a></li>
+    <li><a href="blockout.html">Block Out<small>Technos Japan · 1989</small></a></li>
+    <li><a href="bloodbro.html">Blood Bros.<small>TAD · 1990</small></a></li>
+    <li><a href="bloxeed.html">Bloxeed<small>Sega / Elorg · 1990</small></a></li>
+    <li><a href="blueprnt.html">Blue Print<small>Bally Midway · 1982</small></a></li>
+    <li><a href="bombjack.html">Bomb Jack<small>Tehkan · 1984</small></a></li>
+    <li><a href="boogwing.html">Boogie Wings<small>Data East · 1992</small></a></li>
+    <li><a href="brdrline.html">Borderline<small>Sega · 1981</small></a></li>
+    <li><a href="bosco.html">Bosconian<small>Namco / Midway · 1981</small></a></li>
+    <li><a href="bouldash.html">Boulder Dash / Boulder Dash Part 2<small>Data East · 1990</small></a></li>
+    <li><a href="brkthru.html">Break Thru<small>Data East · 1986</small></a></li>
+    <li><a href="bublbobl.html">Bubble Bobble<small>Taito · 1986</small></a></li>
+    <li><a href="btime.html">BurgerTime<small>Data East · 1982</small></a></li>
+    <li><a href="cabal.html">Cabal<small>TAD · 1988</small></a></li>
+    <li><a href="dino.html">Cadillacs and Dinosaurs<small>Capcom · 1993</small></a></li>
+    <li><a href="calorie.html">Calorie Kun vs Moguranian<small>Sega · 1986</small></a></li>
+    <li><a href="captcomm.html">Captain Commando<small>Capcom · 1991</small></a></li>
+    <li><a href="carnival.html">Carnival<small>Sega · 1980</small></a></li>
+    <li><a href="cninja.html">Caveman Ninja<small>Data East · 1991</small></a></li>
+    <li><a href="centiped.html">Centipede<small>Atari · 1980</small></a></li>
+    <li><a href="cshift.html">Chicken Shift<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="chinagat.html">China Gate<small>Technos Japan / Taito · 1988</small></a></li>
+    <li><a href="citycon.html">City Connection<small>Jaleco · 1985</small></a></li>
+    <li><a href="cltchitr.html">Clutch Hitter<small>Sega · 1991</small></a></li>
+    <li><a href="colony7.html">Colony 7<small>Taito · 1981</small></a></li>
+    <li><a href="combh.html">Combat Hawk<small>Sanritsu / Sega · 1987</small></a></li>
+    <li><a href="commando.html">Commando<small>Capcom · 1985</small></a></li>
+    <li><a href="cotton.html">Cotton<small>Sega / Success · 1991</small></a></li>
+    <li><a href="cclimbr2.html">Crazy Climber 2<small>Nichibutsu · 1988</small></a></li>
+    <li><a href="ddcrew.html">D. D. Crew<small>Sega · 1991</small></a></li>
+    <li><a href="darwin.html">Darwin 4078<small>Data East · 1986</small></a></li>
+    <li><a href="defender.html">Defender<small>Williams · 1980</small></a></li>
+    <li><a href="depthch.html">Depthcharge<small>Gremlin · 1977</small></a></li>
+    <li><a href="desertbr.html">Desert Breaker<small>Sega · 1992</small></a></li>
+    <li><a href="digdug.html">Dig Dug<small>Namco · 1982</small></a></li>
+    <li><a href="digger.html">Digger<small>Sega · 1980</small></a></li>
+    <li><a href="dotron.html">Discs of Tron<small>Bally Midway · 1983</small></a></li>
+    <li><a href="domino.html">Domino Man<small>Bally Midway · 1982</small></a></li>
+    <li><a href="ddragon.html">Double Dragon<small>Technos Japan · 1987</small></a></li>
+    <li><a href="ddragon2.html">Double Dragon II: The Revenge<small>Technos Japan · 1988</small></a></li>
+    <li><a href="drgninja.html">Dragonninja<small>Data East · 1988</small></a></li>
+    <li><a href="ddux.html">Dynamite Dux<small>Sega · 1989</small></a></li>
+    <li><a href="eswat.html">E-Swat<small>Sega · 1989</small></a></li>
+    <li><a href="elevator.html">Elevator Action<small>Taito · 1983</small></a></li>
+    <li><a href="enduror.html">Enduro Racer<small>Sega · 1986</small></a></li>
+    <li><a href="fantzone.html">Fantasy Zone<small>Sega · 1986</small></a></li>
+    <li><a href="ffight.html">Final Fight<small>Capcom · 1989</small></a></li>
+    <li><a href="flicky.html">Flicky<small>Sega · 1984</small></a></li>
+    <li><a href="frogger.html">Frogger<small>Konami · 1981</small></a></li>
+    <li><a href="frogs.html">Frogs<small>Gremlin · 1978</small></a></li>
+    <li><a href="galaga.html">Galaga<small>Namco · 1981</small></a></li>
+    <li><a href="galaxian.html">Galaxian<small>Namco · 1979</small></a></li>
+    <li><a href="gardia.html">Gardia<small>Sega / Coreland · 1986</small></a></li>
+    <li><a href="gauntlet.html">Gauntlet<small>Atari · 1985</small></a></li>
+    <li><a href="genix.html">Genix Family<small>NIX · 1994</small></a></li>
+    <li><a href="gng.html">Ghosts'n Goblins<small>Capcom · 1985</small></a></li>
+    <li><a href="ghouls.html">Ghouls'n Ghosts<small>Capcom · 1988</small></a></li>
+    <li><a href="gimeabrk.html">Gimme A Break<small>Bally/Sente · 1985</small></a></li>
+    <li><a href="gghost.html">Goalie Ghost<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="goldnaxe.html">Golden Axe<small>Sega · 1989</small></a></li>
+    <li><a href="grasspin.html">Grasspin<small>Jaleco · 1983</small></a></li>
+    <li><a href="grudge.html">Grudge Match<small>Bally/Sente · 1985</small></a></li>
+    <li><a href="hamaway.html">Hammer Away<small>Sega / Santos · 1991</small></a></li>
+    <li><a href="hharry.html">Hammerin' Harry<small>Irem · 1990</small></a></li>
+    <li><a href="hangon.html">Hang-On<small>Sega · 1985</small></a></li>
+    <li><a href="hattrick.html">Hat Trick<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="headon.html">Head On<small>Gremlin · 1979</small></a></li>
+    <li><a href="headon2.html">Head On 2<small>Sega · 1979</small></a></li>
+    <li><a href="headon2s.html">Head On 2 (Sidam)<small>bootleg · 1979</small></a></li>
+    <li><a href="heiankyo.html">Heiankyo Alien<small>Denki Onkyo · 1979</small></a></li>
+    <li><a href="hippodrm.html">Hippodrome<small>Data East · 1989</small></a></li>
+    <li><a href="ikari.html">Ikari Warriors<small>SNK · 1986</small></a></li>
+    <li><a href="indytemp.html">Indiana Jones and the Temple of Doom<small>Atari System 1 · 1985</small></a></li>
+    <li><a href="invinco.html">Invinco<small>Sega · 1979</small></a></li>
+    <li><a href="invds.html">Invinco / Deep Scan<small>Sega · 1979</small></a></li>
+    <li><a href="invho2.html">Invinco / Head On 2<small>Sega · 1979</small></a></li>
+    <li><a href="joust.html">Joust<small>Williams · 1982</small></a></li>
+    <li><a href="junglek.html">Jungle King<small>Taito · 1982</small></a></li>
+    <li><a href="knights.html">Knights of the Round<small>Capcom · 1991</small></a></li>
+    <li><a href="kungfum.html">Kung-Fu Master<small>Irem · 1984</small></a></li>
+    <li><a href="lghost.html">Laser Ghost<small>Sega · 1990</small></a></li>
+    <li><a href="legion.html">Legion<small>Nichibutsu · 1987</small></a></li>
+    <li><a href="lnc.html">Lock'n'Chase<small>Data East · 1981</small></a></li>
+    <li><a href="ldrun.html">Lode Runner<small>Irem · 1984</small></a></li>
+    <li><a href="ldrun2.html">Lode Runner II: The Bungeling Strikes Back<small>Irem · 1984</small></a></li>
+    <li><a href="marble.html">Marble Madness<small>Atari Games · 1984</small></a></li>
+    <li><a href="mayday.html">Mayday<small>Hoei · 1980</small></a></li>
+    <li><a href="mslug.html">Metal Slug<small>Nazca / SNK · 1996</small></a></li>
+    <li><a href="mslug2.html">Metal Slug 2<small>SNK · 1998</small></a></li>
+    <li><a href="metrocrs.html">Metro-Cross<small>Namco · 1985</small></a></li>
+    <li><a href="mwalk.html">Michael Jackson's Moonwalker<small>Sega · 1990</small></a></li>
+    <li><a href="mikie.html">Mikie<small>Konami · 1984</small></a></li>
+    <li><a href="milliped.html">Millipede<small>Atari · 1982</small></a></li>
+    <li><a href="minigolf.html">Mini Golf<small>Bally/Sente · 1985</small></a></li>
+    <li><a href="minivadr.html">Mini Vaders<small>Taito · 1990</small></a></li>
+    <li><a href="mmonkey.html">Minky Monkey<small>Technos · 1982</small></a></li>
+    <li><a href="mooncrst.html">Moon Cresta<small>Nichibutsu · 1980</small></a></li>
+    <li><a href="mrdo.html">Mr. Do!<small>Universal · 1982</small></a></li>
+    <li><a href="mrviking.html">Mr. Viking<small>Sega · 1984</small></a></li>
+    <li><a href="nsub.html">N-Sub<small>Sega · 1980</small></a></li>
+    <li><a href="nametune.html">Name That Tune<small>Bally/Sente · 1986</small></a></li>
+    <li><a href="nemo.html">Nemo<small>Capcom · 1990</small></a></li>
+    <li><a href="nstocker.html">Night Stocker<small>Bally/Sente · 1986</small></a></li>
+    <li><a href="otwalls.html">Off the Wall<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="opwolf.html">Operation Wolf<small>Taito · 1987</small></a></li>
+    <li><a href="outrun.html">OutRun<small>Sega · 1986</small></a></li>
+    <li><a href="paperboy.html">Paperboy<small>Atari Games · 1984</small></a></li>
+    <li><a href="passsht.html">Passing Shot<small>Sega · 1988</small></a></li>
+    <li><a href="pentagon1024.html">Pentagon 1024<small>ZX clone · .trd/.scl · tape · .sna/.z80/.rzx</small></a></li>
+    <li><a href="pentagon.html">Pentagon 128<small>ZX clone · .trd/.scl · tape · .sna/.z80/.rzx</small></a></li>
+    <li><a href="peterpak.html">Peter Pack Rat<small>Atari Games · 1984</small></a></li>
+    <li><a href="pirates.html">Pirates<small>NIX · 1994</small></a></li>
+    <li><a href="pitfall2.html">Pitfall II<small>Sega · 1985</small></a></li>
+    <li><a href="polepos.html">Pole Position<small>Namco · 1982</small></a></li>
+    <li><a href="polepos2.html">Pole Position II<small>Namco · 1983</small></a></li>
+    <li><a href="pulsar.html">Pulsar<small>Sega · 1981</small></a></li>
+    <li><a href="punchout.html">Punch-Out!!<small>Nintendo · 1984</small></a></li>
+    <li><a href="pbobble.html">Puzzle Bobble<small>Taito B System · 1994</small></a></li>
+    <li><a href="rtype.html">R-Type<small>Irem · 1987</small></a></li>
+    <li><a href="rtype2.html">R-Type II<small>Irem · 1989</small></a></li>
+    <li><a href="rastan.html">Rastan<small>Taito · 1987</small></a></li>
+    <li><a href="renegade.html">Renegade<small>Technos Japan · 1986</small></a></li>
+    <li><a href="rescraid.html">Rescue Raider<small>Bally/Sente · 1987</small></a></li>
+    <li><a href="retofinv.html">Return of the Invaders<small>Taito · 1985</small></a></li>
+    <li><a href="riotcity.html">Riot City<small>Sega / Westone · 1991</small></a></li>
+    <li><a href="roadrunn.html">Road Runner<small>Atari System 1 · 1985</small></a></li>
+    <li><a href="robowres.html">Robo Wres 2001<small>Sega · 1986</small></a></li>
+    <li><a href="robocop.html">RoboCop<small>Data East · 1988</small></a></li>
+    <li><a href="robocop2.html">Robocop 2<small>Data East · 1991</small></a></li>
+    <li><a href="robotron.html">Robotron: 2084<small>Williams · 1982</small></a></li>
+    <li><a href="safari.html">Safari<small>Gremlin · 1977</small></a></li>
+    <li><a href="samurai.html">Samurai<small>Sega · 1980</small></a></li>
+    <li><a href="shollow.html">Satan's Hollow<small>Bally Midway · 1982</small></a></li>
+    <li><a href="saturnzi.html">Saturn<small>Jaleco · 1983</small></a></li>
+    <li><a href="scorpion.html">Scorpion<small>ZX clone · .trd/.scl · tape · .sna/.z80/.rzx</small></a></li>
+    <li><a href="scramble.html">Scramble<small>Konami · 1981</small></a></li>
+    <li><a href="sdi.html">SDI - Strategic Defense Initiative<small>Sega · 1987</small></a></li>
+    <li><a href="secretag.html">Secret Agent<small>Data East · 1989</small></a></li>
+    <li><a href="seganinj.html">Sega Ninja<small>Sega · 1985</small></a></li>
+    <li><a href="sentetst.html">Sente Diagnostic Cartridge<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="shdancer.html">Shadow Dancer<small>Sega · 1989</small></a></li>
+    <li><a href="shadoww.html">Shadow Warriors<small>Tecmo · 1988</small></a></li>
+    <li><a href="shaolins.html">Shao-lin's Road<small>Konami · 1985</small></a></li>
+    <li><a href="shinobi.html">Shinobi<small>Sega · 1987</small></a></li>
+    <li><a href="shuuz.html">Shuuz<small>Atari Games · 1990</small></a></li>
+    <li><a href="skullxbo.html">Skull & Crossbones<small>Atari Games · 1989</small></a></li>
+    <li><a href="skysmash.html">Sky Smasher<small>Nihon System · 1990</small></a></li>
+    <li><a href="slapfght.html">Slap Fight<small>Toaplan / Taito · 1986</small></a></li>
+    <li><a href="slyspy.html">Sly Spy<small>Data East · 1989</small></a></li>
+    <li><a href="snakjack.html">Snacks'n Jaxson<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="snakepit.html">Snake Pit<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="snowbros.html">Snow Bros<small>Toaplan · 1990</small></a></li>
+    <li><a href="sonicbom.html">Sonic Boom<small>Sega · 1987</small></a></li>
+    <li><a href="sspaceat.html">Space Attack<small>Sega · 1979</small></a></li>
+    <li><a href="sspacaho.html">Space Attack / Head On<small>Sega · 1979</small></a></li>
+    <li><a href="sharrier.html">Space Harrier<small>Sega · 1985</small></a></li>
+    <li><a href="spacetrk.html">Space Trek<small>Sega · 1980</small></a></li>
+    <li><a href="spelunkr.html">Spelunker<small>Irem · 1985</small></a></li>
+    <li><a href="spelunk2.html">Spelunker II: 23 no Kagi<small>Irem · 1986</small></a></li>
+    <li><a href="spiker.html">Spiker<small>Bally/Sente · 1986</small></a></li>
+    <li><a href="starwars.html">Star Wars / The Empire Strikes Back<small>Atari · 1983 / 1985 · F4: the other game</small></a></li>
+    <li><a href="swtrilgy.html">Star Wars Trilogy Arcade<small>Sega / LucasArts · 1998</small></a></li>
+    <li><a href="stargate.html">Stargate<small>Williams · 1981</small></a></li>
+    <li><a href="stocker.html">Stocker<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="stompin.html">Stompin'<small>Bally/Sente · 1986</small></a></li>
+    <li><a href="sf2.html">Street Fighter II<small>Capcom · 1991</small></a></li>
+    <li><a href="sf2ce.html">Street Fighter II' Champion Edition<small>Capcom · 1992</small></a></li>
+    <li><a href="sfootbal.html">Street Football<small>Bally/Sente · 1986</small></a></li>
+    <li><a href="strider.html">Strider<small>Capcom · 1989</small></a></li>
+    <li><a href="ssprint.html">Super Sprint<small>Atari Games · 1986</small></a></li>
+    <li><a href="sxevious.html">Super Xevious<small>Namco · 1984</small></a></li>
+    <li><a href="tnk3.html">T.N.K. III<small>SNK · 1985</small></a></li>
+    <li><a href="tapper.html">Tapper<small>Bally Midway · 1983</small></a></li>
+    <li><a href="teamht.html">Team Hat Trick<small>Bally/Sente · 1985</small></a></li>
+    <li><a href="teddybb.html">TeddyBoy Blues<small>Sega · 1985</small></a></li>
+    <li><a href="tehkanwc.html">Tehkan World Cup<small>Tehkan · 1985</small></a></li>
+    <li><a href="terraf.html">Terra Force<small>Nichibutsu · 1987</small></a></li>
+    <li><a href="atetris.html">Tetris<small>Atari Games · 1988</small></a></li>
+    <li><a href="s16tetris.html">Tetris (Sega)<small>Sega · 1988</small></a></li>
+    <li><a href="kod.html">The King of Dragons<small>Capcom · 1991</small></a></li>
+    <li><a href="kof94.html">The King of Fighters '94<small>SNK · 1994</small></a></li>
+    <li><a href="punisher.html">The Punisher<small>Capcom · 1993</small></a></li>
+    <li><a href="simpsons.html">The Simpsons<small>Konami · 1991</small></a></li>
+    <li><a href="3wonders.html">Three Wonders<small>Capcom · 1991</small></a></li>
+    <li><a href="tigerh.html">Tiger Heli<small>Toaplan / Taito · 1985</small></a></li>
+    <li><a href="timber.html">Timber<small>Bally Midway · 1984</small></a></li>
+    <li><a href="timescan.html">Time Scanner<small>Sega · 1987</small></a></li>
+    <li><a href="toggle.html">Toggle<small>Bally/Sente · 1985</small></a></li>
+    <li><a href="trackfld.html">Track &amp; Field<small>Konami · 1983</small></a></li>
+    <li><a href="tranqgun.html">Tranquillizer Gun<small>Sega · 1980</small></a></li>
+    <li><a href="triviasp.html">Trivial Pursuit (All Star Sports Edition)<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="triviabb.html">Trivial Pursuit (Baby Boomer Edition)<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="triviag1.html">Trivial Pursuit (Genus I)<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="triviag2.html">Trivial Pursuit (Genus II Edition)<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="triviaes.html">Trivial Pursuit (Spanish Edition)<small>Bally/Sente · 1987</small></a></li>
+    <li><a href="triviayp.html">Trivial Pursuit (Young Players Edition)<small>Bally/Sente · 1984</small></a></li>
+    <li><a href="tron.html">Tron<small>Bally Midway · 1982</small></a></li>
+    <li><a href="upndown.html">Up'n Down<small>Sega · 1983</small></a></li>
+    <li><a href="wacko.html">Wacko<small>Bally Midway · 1982</small></a></li>
+    <li><a href="wwallyj.html">Wally wo Sagase!<small>Sega · 1992</small></a></li>
+    <li><a href="willow.html">Willow<small>Capcom · 1989</small></a></li>
+    <li><a href="wboy.html">Wonder Boy<small>Sega / Westone · 1986</small></a></li>
+    <li><a href="wb3.html">Wonder Boy III: Monster Lair<small>Sega / Westone · 1988</small></a></li>
+    <li><a href="wwfsstar.html">WWF Superstars<small>Technos Japan · 1989</small></a></li>
+    <li><a href="xevious.html">Xevious<small>Namco · 1982</small></a></li>
+  </ul>
+  </section>
 </main>
+<script>
+// The category comes from the address's #computers / #consoles / #arcades, so
+// the browser's Back button returns to the categories.
+(function () {
+  var bar = document.createElement('div');
+  bar.className = 'bar';
+  bar.innerHTML = '<a href="#">&larr; Categories</a><h2></h2>';
+  var find = document.createElement('input');
+  find.type = 'search';
+  find.placeholder = 'Search…';
+  var none = document.createElement('p');
+  none.className = 'none';
+  none.textContent = 'Nothing found.';
+
+  function current() { return document.querySelector('.list.on'); }
+  function show() {
+    var sec = document.getElementById(location.hash.slice(1));
+    if (!sec || !sec.classList.contains('list')) sec = null;
+    document.querySelectorAll('.list').forEach(function (s) { s.classList.toggle('on', s === sec); });
+    document.body.classList.toggle('in', !!sec);
+    if (sec) {
+      bar.querySelector('h2').textContent = sec.getAttribute('data-title');
+      sec.insertBefore(find, sec.firstChild);
+      sec.insertBefore(bar, find);
+      sec.appendChild(none);
+      find.value = '';
+      filter();
+    }
+    window.scrollTo(0, 0);
+  }
+  function filter() {
+    var sec = current();
+    if (!sec) return;
+    var q = find.value.trim().toLowerCase(), n = 0;
+    sec.querySelectorAll('li').forEach(function (li) {
+      var a = li.querySelector('a');
+      var hit = !q || a.textContent.toLowerCase().indexOf(q) >= 0
+             || a.getAttribute('href').toLowerCase().indexOf(q) >= 0;
+      li.classList.toggle('hide', !hit);
+      if (hit) n++;
+    });
+    none.style.display = n ? 'none' : 'block';
+  }
+  find.addEventListener('input', filter);
+  window.addEventListener('hashchange', show);
+  show();
+})();
+</script>
 </body>
 </html>
