@@ -15,7 +15,7 @@ mkdir -p dist
 CONSOLES=$(sed -n 's/^CONSOLES := //p' main/drivers/consoles/consoles.mk)
 ALL=$(sed -n 's/^for g in \(.*\) \$CONSOLES; do$/\1/p' build_all.sh)
 # the computers of megabytes, the VGA32's only (their RP2350 frontends on ports/esp32-vga32/pico_vga32.c)
-ALL="$ALL amiga atarist apple2gs macplus macii specnext samcoupe"
+ALL="$ALL amiga atarist apple2gs macplus macii specnext samcoupe bbcbp128"
 # (the VGA32's PSRAM takes every arcade of arcades.mk, not only those that fit the CYD)
 ARCADES=$(sed -n 's/^ARCADES := //p' main/drivers/arcades/arcades.mk)
 ARC_BIG=$(sed -n 's/^ARC_BIG := //p' main/drivers/arcades/arcades.mk)
