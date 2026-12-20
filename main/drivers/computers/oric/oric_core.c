@@ -38,7 +38,7 @@ static struct {
     uint8_t typed[8];
     // the ULA
     uint8_t pattr, blink;
-    uint8_t fb[ORIC_W * ORIC_H];
+    uint8_t *fb;                    // ORIC_W x ORIC_H (malloc: the ESP32's static RAM is short; the VGA32's PSRAM)
     // the Microdisc
     wd179x wd;
     fd_disk *disk;
@@ -382,7 +382,11 @@ static void map_pages(void)
 bool oric_init(int model, const uint8_t *basic, const uint8_t *microdisc)
 {
     if (!basic) return false;
+    uint8_t *fb = S.fb ? S.fb : (uint8_t *)malloc(ORIC_W * ORIC_H);
+    if (!fb) return false;
     memset(&S, 0, sizeof S);
+    S.fb = fb;
+    memset(S.fb, 0, ORIC_W * ORIC_H);
     S.model = model;
     memcpy(S.basic, basic, sizeof S.basic);
     S.has_md = model == ORIC_ATMOS && microdisc;
