@@ -46,7 +46,7 @@ static struct {
     int frame_n;
     // the video ULA
     uint8_t ula, pal[16];
-    uint8_t fb[FB_W * BBC_H];
+    uint8_t *fb;                        // FB_W x BBC_H (malloc: the ESP32's static RAM is short; the VGA32's PSRAM)
     uint8_t saa[960];
     bool tt_dbl_row, tt_bottom;
     // the ADC (the joystick)
@@ -832,7 +832,10 @@ bool bbc_init(int model, const uint8_t *os, size_t os_size, const uint8_t *basic
     fd_free(S.disk);
     free(S.shadow);
     free(S.paged);
+    uint8_t *fb = S.fb ? S.fb : (uint8_t *)malloc(FB_W * BBC_H);
     memset(&S, 0, sizeof S);
+    if (!(S.fb = fb)) return false;
+    memset(S.fb, 0, FB_W * BBC_H);
     S.model = model;
     if (model == BBC_BPLUS) {
         if (os_size < 0x8000) return false;
