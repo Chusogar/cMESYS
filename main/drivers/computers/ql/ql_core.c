@@ -40,7 +40,7 @@ typedef struct {
     int auto_frame;                     // frames since the reset (-1: off)
     bool boot_started;                  // a microdrive turned or the plug-in opened a file
     uint8_t keylatch, video_ctrl;
-    int comdata_to_ipc, ipc_ipl, zx_irq2, speaker;
+    int comdata_to_ipc, ipc_ipl, zx_irq2, speaker, ipc_wait;
     uint32_t ipc_acc, baud_acc, mdv_acc, audio_acc;
     int mdv_stall;
     int debt;
@@ -168,9 +168,10 @@ static void zx_mdv_burst(void *u) { (void)u; for (int i = 0; i < 8; i++) tick_md
 static void QL_HOT on_cycles(int cycles)
 {
     uint32_t acc = q.ipc_acc + (uint32_t)cycles * IPC_MCLOCK;
-    while (acc >= QL_CPU_CLOCK) {        // an IPC instruction per IPC cycle (dsp-cpp)
+    while (acc >= QL_CPU_CLOCK) {        // an IPC machine cycle (2-cycle instructions wait one)
         acc -= QL_CPU_CLOCK;
-        mcs48_step(&q.ipc);
+        if (q.ipc_wait) q.ipc_wait--;
+        else q.ipc_wait = mcs48_step(&q.ipc) - 1;
     }
     q.ipc_acc = acc;
     uint32_t baud = q.baud_acc + (uint32_t)cycles * BAUDX4_HZ;
