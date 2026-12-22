@@ -5,14 +5,17 @@
 // A USB keyboard is the QL's (Alt = ALT, Backspace = CTRL+LEFT, Delete =
 // CTRL+RIGHT, ` = pound). Not QL keys:
 //   F1   mount / unmount the current cartridge in mdv1
-//   F9   cartridge menu (microSD .mdv list / firmware / eject)
+//   F9   cartridge menu (microSD .mdv / .win list / firmware / eject); a .win
+//        is win1_ (ql_windev.h), read from the card as it is used
 //   F6   the QL's F1 (F2-F5 are the QL's)     F11  view     F12  reset
 //
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include "pico_port.h"
 #include "ql_core.h"
 #include "ql_cart_host.h"
+#include "ql_windev.h"
 #include "ql_sd.h"
 #include "ql_view.h"
 #include "rom_data.h"
@@ -51,6 +54,12 @@ static void __not_in_flash_func(render)(void *user, int y, int n, uint16_t *out)
     for (int i = 0; i < n; i++) ql_view_row(v, y + i, out + i * PICO_W);
 }
 
+// The WIN device's reads (ql_windev.h) from a file on the card
+static int win_read(void *user, uint32_t off, void *dst, uint32_t len)
+{
+    return ql_sd_file_read((ql_sd_file *)user, off, (uint8_t *)dst, len) ? 0 : -1;
+}
+
 // The cartridge menu on the screen (and on the UART log): the microSD's .mdv
 // files, the firmware's cartridge, eject, close
 static void cart_menu(void)
@@ -62,7 +71,8 @@ static void cart_menu(void)
     int nfiles = 0;
     ql_keys_clear();
     bool sd_ok = ql_sd_mount();
-    if (sd_ok) nfiles = ql_sd_list_mdv(files, QL_SD_MAX_FILES);
+    static const char *const kExts[] = { ".mdv", ".win", NULL };
+    if (sd_ok) nfiles = ql_sd_list_ext(files, QL_SD_MAX_FILES, kExts);
     for (int i = 0; i < nfiles; i++) items[i] = files[i].name;
     snprintf(fw, sizeof fw, "FIRMWARE: %s", ql_mdv_image ? ql_mdv_name : "(NONE)");
     items[nfiles] = fw;
@@ -91,7 +101,21 @@ static void cart_menu(void)
                 pico_osd_show(false);
                 return;
             } else if (k == 0x28 || k == 0x58) {                                   // Enter
-                if (sel < nfiles) {
+                const size_t nl = sel < nfiles ? strlen(files[sel].name) : 0;
+                if (nl > 4 && strcasecmp(files[sel].name + nl - 4, ".win") == 0) {
+                    static ql_sd_file *winf;                 // win1_: read from the card
+                    size_t size = 0;
+                    ql_sd_file *f = ql_sd_file_open(files[sel].name, &size);
+                    if (f && ql_cart_host_load_win(win_read, f, (uint32_t)size, files[sel].name)) {
+                        if (winf) ql_sd_file_close(winf);
+                        winf = f;
+                        printf("win1: %s\n", files[sel].name);
+                    } else {
+                        if (f) ql_sd_file_close(f);
+                        pico_osd_text(PICO_OSD_ROWS - 1, "ERROR: NOT A QXL.WIN OR SD ERROR", true);
+                        continue;
+                    }
+                } else if (sel < nfiles) {
                     pico_osd_text(PICO_OSD_ROWS - 1, "LOADING...", true);
                     if (ql_sd_open(files[sel].name) &&
                         ql_cart_host_load_reader(ql_sd_read_sector, NULL, files[sel].name)) {
@@ -162,6 +186,7 @@ int main(void)
     for (int i = 0; i < QL_RAM_BLOCKS; i++) blocks[i] = ram[i];
     if (!ql_rom_load()) pico_port_rom_error();
     ql_init(ql_rom, ql_ipc_rom, blocks, 0);
+    ql_windev_install();                                   // win1_: a QXL.WIN from the card
     ql_view_init(rgb);
     pico_port_cfg cfg = { "Sinclair QL", render, NULL, QL_AUDIO_RATE, QL_FPS, true };
     pico_port_open(&cfg);

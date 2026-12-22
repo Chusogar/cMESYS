@@ -177,7 +177,7 @@ elseif(GAME STREQUAL "polepos" OR GAME STREQUAL "polepos2")
     set(RAM_CODE z80.c.o mb88xx.c.o namco5x.c.o polepos_snd.c.o pp_core.c.o pp_video.c.o)
 elseif(GAME STREQUAL "ql")
     set(SRCS ${D}/ql_pico.c ${D}/ql_core.c ${D}/ql_view.c ${D}/ql_cart_host.c ${D}/ql_sd_pico.c ${D}/rom_data.c ${M68K}
-             ${M}/cpu/mcs48/mcs48.c ${M}/machine/zx8302.c ${M}/machine/ql_mdv.c ${M}/machine/ql_win.c ${M}/video/zx8301.c)
+             ${M}/cpu/mcs48/mcs48.c ${M}/machine/zx8302.c ${M}/machine/ql_mdv.c ${M}/video/zx8301.c ${D}/ql_windev.c)
     set(DEFS M68K_FLASH_TABLES)
     set(RAM_CODE m68kcpu.c.o mcs48.c.o ql_core.c.o zx8302.c.o ql_mdv.c.o ql_view.c.o zx8301.c.o)   # ql_view, zx8301: core 1 draws with them
 elseif(GAME STREQUAL "cpc6128")

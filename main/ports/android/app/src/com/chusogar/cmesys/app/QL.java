@@ -9,8 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** The Sinclair QL: its system ROM (JS, JM, Minerva or one of the phone's
- *  files) and the microdrive cartridges (QLAY .mdv; a QXL.WIN becomes the
- *  cartridges in MDV1 and MDV2). Key codes: the IPC's
+ *  files), 640 KB of RAM, the microdrive cartridges (QLAY .mdv) and a
+ *  QXL.WIN hard disk as win1_ (.win, booted). Key codes: the IPC's
  *  matrix row * 8 + bit (ql_core.h). */
 final class QL extends Machine {
     static int k(int row, int bit) { return (row << 3) | bit; }

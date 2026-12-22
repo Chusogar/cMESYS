@@ -48,6 +48,14 @@ enum {
 // (separate, so the ESP32 can place them where it has room). Both ROMs are
 // read in place (flash is fine). unix_time starts the real time clock.
 void ql_init(const uint8_t *rom, const uint8_t *ipc, uint8_t *const ram[QL_RAM_BLOCKS], uint32_t unix_time);
+// After ql_init, before the reset that boots QDOS (both kept by the caller):
+// a 512 KB expansion at $40000-$BFFFF (a 640 KB QL; NULL: 128 KB), and a
+// plug-in ROM at $C000 (up to 16 KB) whose byte writes to QL_EXT_CALL call `call`
+// (ql_windev.h: the WIN device).
+#define QL_RAM_EXPANSION 0x80000
+#define QL_EXT_CALL      0xfffe
+void ql_set_ram_expansion(uint8_t *ram512k);
+void ql_set_extension(const uint8_t *rom, uint32_t size, void (*call)(int fn));
 void ql_reset(void);
 // One 50.08 Hz frame (vsync interrupt at its end). Returns the number of
 // audio samples (QL_AUDIO_RATE, mono) left in *audio.
@@ -65,10 +73,15 @@ typedef int (*ql_cart_sector_fn)(void *user, unsigned sector, uint8_t dest[686])
 void ql_cart_insert_reader(int drive, ql_cart_sector_fn fn, void *user);
 bool ql_cart_loaded(int drive);
 bool ql_cart_motor(int drive);
-// Presses F1 (monitor) at the start-up prompt after a reset: with a cartridge
-// in mdv1, QDOS then loads and runs its BOOT program.
+// Presses F1 (monitor) at the start-up prompt after a reset (again and again
+// from QL_AUTOBOOT_FRAME until QDOS opens the BOOT: the prompt comes later
+// with more RAM; the WIN device's driver sees that open, ql_windev_install
+// is needed): with a cartridge in mdv1 (or a WIN device), QDOS then loads
+// and runs its BOOT program.
 #define QL_AUTOBOOT_FRAME 110
 void ql_autoboot(void);
+// QDOS opened mdv1_boot (or win1_boot): the autoboot's F1 was taken
+void ql_boot_opened(void);
 bool ql_autobooting(void);
 // The MDV button: puts image in mdv1 (NULL takes it out), resets the QL and
 // boots it (ql_autoboot).

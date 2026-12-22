@@ -14,11 +14,13 @@
 //     LEFT  | UP    | DOWN  | RIGHT
 //     ESC   | SPACE | ENTER | F3
 // MDV short tap (or BOOT): mount / unmount the current cartridge in mdv1.
-// MDV long-press: cartridge menu (microSD .mdv list, firmware, eject).
+// MDV long-press: cartridge menu (microSD .mdv / .win list, firmware, eject);
+// a .win is win1_ (ql_windev.h), read from the card. The VGA32 (PSRAM): 640 KB.
 // The red LED shows the microdrive motor. Nunchuk: stick = cursor keys,
 // Z = ENTER, C = SPACE, C+Z = ESC. Serial (115200): type on the QL keyboard.
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -34,6 +36,7 @@
 #include "nunchuk.h"
 #include "ql_core.h"
 #include "ql_cart_host.h"
+#include "ql_windev.h"
 #include "ql_sd.h"
 #include "ql_view.h"
 #include "rom_data.h"
@@ -98,13 +101,20 @@ static void draw_help(void)
     lcd_flush();
 }
 
+// The WIN device's reads (ql_windev.h) from a file on the card
+static int win_read(void *user, uint32_t off, void *dst, uint32_t len)
+{
+    return ql_sd_file_read((ql_sd_file *)user, off, (uint8_t *)dst, len) ? 0 : -1;
+}
+
 // Cartridge picker (microSD + firmware). Runs on the video task.
 static void run_cart_menu(void)
 {
     static ql_sd_entry files[QL_SD_MAX_FILES];      // (2.5 KB: not on the 4 KB task stack)
     int nfiles = 0;
     bool sd_ok = ql_sd_mount();
-    if (sd_ok) nfiles = ql_sd_list_mdv(files, QL_SD_MAX_FILES);
+    static const char *const kExts[] = { ".mdv", ".win", NULL };
+    if (sd_ok) nfiles = ql_sd_list_ext(files, QL_SD_MAX_FILES, kExts);
     // items: [0..nfiles) SD files, then firmware, eject, close
     int n = nfiles + 3;
     int sel = 0, scroll = 0;
@@ -120,8 +130,8 @@ static void run_cart_menu(void)
             snprintf(e, sizeof e, "No SD card (FAT32): %.36s", ql_sd_error());
             draw_text_c(160, 28, e, 1, C_RED, C_BLACK);
         }
-        else if (!nfiles) draw_text_c(160, 28, "No .mdv in SD root /mdv", 1, C_GREY, C_BLACK);
-        else draw_text_c(160, 28, "SD: tap a .mdv to boot", 1, C_GREY, C_BLACK);
+        else if (!nfiles) draw_text_c(160, 28, "No .mdv / .win in SD root /mdv", 1, C_GREY, C_BLACK);
+        else draw_text_c(160, 28, "SD: tap a .mdv / .win to boot", 1, C_GREY, C_BLACK);
 
         if (sel < scroll) scroll = sel;
         if (sel >= scroll + visible) scroll = sel - visible + 1;
@@ -153,7 +163,23 @@ static void run_cart_menu(void)
             }
             sel = idx;
             while (touch_get(&x, &y)) vTaskDelay(pdMS_TO_TICKS(20));
-            if (sel < nfiles) {
+            const char *nm = files[sel < nfiles ? sel : 0].name;
+            const size_t nl = strlen(nm);
+            if (sel < nfiles && nl > 4 && strcasecmp(nm + nl - 4, ".win") == 0) {
+                // a QXL.WIN: win1_, read from the card as it is used
+                static ql_sd_file *winf;
+                size_t size = 0;
+                ql_sd_file *f = ql_sd_file_open(nm, &size);
+                if (f && ql_cart_host_load_win(win_read, f, (uint32_t)size, nm)) {
+                    if (winf) ql_sd_file_close(winf);
+                    winf = f;
+                    show_toast(nm);
+                } else {
+                    if (f) ql_sd_file_close(f);
+                    show_toast("Not a QXL.WIN");
+                    continue;
+                }
+            } else if (sel < nfiles) {
                 if (ql_sd_open(files[sel].name) &&
                     ql_cart_host_load_reader(ql_sd_read_sector, NULL, files[sel].name)) {
                     show_toast(files[sel].name);
@@ -498,6 +524,12 @@ void app_main(void)
     }
     if (!ql_rom_load()) cyd_rom_error();
     ql_init(ql_rom, ql_ipc_rom, ram, 0);
+#if CONFIG_SPIRAM
+    // the TTGO VGA32's PSRAM: the 512 KB expansion (a 640 KB QL)
+    uint8_t *xram = (uint8_t *)heap_caps_calloc(1, QL_RAM_EXPANSION, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (xram) ql_set_ram_expansion(xram);
+#endif
+    ql_windev_install();                          // win1_: a QXL.WIN from the card
     ql_view_init(rgb565);
 
 #if !defined(CYD_HEADLESS_TEST) || defined(CYD_QEMU_FULL)
