@@ -1,7 +1,9 @@
 // m_ql.c - the Sinclair QL (drivers/computers/ql/ql_core.c) for the Android
 // port (core.h). ROMs: [0] the 48 KB system ROM (JS, JM, Minerva...), [1]
 // the IPC's 2 KB 8749 program. Media: QLAY .mdv cartridges: slot 0 = MDV1
-// and boot it (F1 at the start-up prompt), 1 = MDV1, 2 = MDV2.
+// and boot it (F1 at the start-up prompt), 1 = MDV1, 2 = MDV2. A QXL.WIN
+// container (any slot): its files on new cartridges in MDV1 and MDV2
+// (machine/ql_win.h), booted from MDV1.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +12,7 @@
 #include "rom_data.h"
 #include "ql_core.h"
 #include "ql_mdv.h"
+#include "ql_win.h"
 #include "zx8301.h"
 
 static uint8_t *rom, *ipc;                 // kept: the core reads them in place
@@ -83,10 +86,42 @@ void mc_render(uint32_t *argb)
 
 void mc_joy(int port, unsigned bits) { (void)port, (void)bits; }   // the QL's joysticks are keys
 
+// A QXL.WIN: its files to cartridges in MDV1 (and MDV2), booted from MDV1
+static const char *load_win(FILE *f)
+{
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    rewind(f);
+    if (len <= 0 || len > 64L * 1024 * 1024) { fclose(f); return "QXL.WIN too large (64 MB at most)"; }
+    uint8_t *d = (uint8_t *)malloc((size_t)len);
+    size_t n = d ? fread(d, 1, (size_t)len, f) : 0;
+    fclose(f);
+    if (!d) return "out of memory";
+    if (n != (size_t)len) { free(d); return "cannot read the file"; }
+    uint8_t *m[2];
+    ql_win_info info;
+    const char *why = NULL;
+    int k = ql_win_to_mdv(d, n, m, &info, &why);
+    free(d);
+    if (!k) return why ? why : "cannot read the QXL.WIN";
+    for (int i = 0; i < 2; i++) {
+        ql_cart_insert(i, m[i]);
+        free(cart[i]);
+        cart[i] = m[i];
+    }
+    ql_reset();
+    ql_autoboot();
+    (void)info;                     // (files that do not fit are left out)
+    return NULL;
+}
+
 const char *mc_load(const char *path, int slot)
 {
     FILE *f = fopen(path, "rb");
     if (!f) return "cannot open the file";
+    uint8_t head[4] = { 0 };
+    if (fread(head, 1, 4, f) == 4 && memcmp(head, "QLWA", 4) == 0) return load_win(f);
+    rewind(f);
     uint8_t *img = (uint8_t *)malloc(QL_MDV_IMAGE_BYTES + 1);
     size_t n = img ? fread(img, 1, QL_MDV_IMAGE_BYTES + 1, f) : 0;
     fclose(f);
