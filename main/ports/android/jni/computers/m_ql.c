@@ -2,8 +2,8 @@
 // port (core.h). ROMs: [0] the 48 KB system ROM (JS, JM, Minerva...), [1]
 // the IPC's 2 KB 8749 program. Media: QLAY .mdv cartridges: slot 0 = MDV1
 // and boot it (F1 at the start-up prompt), 1 = MDV1, 2 = MDV2. A QXL.WIN
-// container (any slot): its files on new cartridges in MDV1 and MDV2
-// (machine/ql_win.h), booted from MDV1.
+// hard disk (any slot): win1_ (ql_windev.h), booted from its BOOT with MDV1
+// emptied. The QL has the 512 KB expansion (640 KB).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,12 +12,14 @@
 #include "rom_data.h"
 #include "ql_core.h"
 #include "ql_mdv.h"
-#include "ql_win.h"
+#include "ql_windev.h"
 #include "zx8301.h"
 
 static uint8_t *rom, *ipc;                 // kept: the core reads them in place
 static uint8_t *ram[QL_RAM_BLOCKS];
 static uint8_t *cart[2];                   // cartridge images (mdv1, mdv2)
+static uint8_t *xram;                      // the 512 KB expansion
+static uint8_t *win;                       // the QXL.WIN of win1_ (read by the WIN device)
 static uint32_t palette[8];
 static uint8_t held[MC_KEYS];
 
@@ -49,6 +51,9 @@ bool mc_init(int model, uint8_t **roms, const int *lens, int n, int64_t unix_tim
     rom = roms[0];
     ipc = roms[1];
     ql_init(rom, ipc, ram, (uint32_t)unix_time);
+    if (!xram) xram = (uint8_t *)calloc(1, QL_RAM_EXPANSION);
+    ql_set_ram_expansion(xram);
+    ql_windev_install();
     free(old_rom);
     free(old_ipc);
     for (int d = 0; d < 2; d++) ql_cart_insert(d, cart[d]);
@@ -86,32 +91,30 @@ void mc_render(uint32_t *argb)
 
 void mc_joy(int port, unsigned bits) { (void)port, (void)bits; }   // the QL's joysticks are keys
 
-// A QXL.WIN: its files to cartridges in MDV1 (and MDV2), booted from MDV1
+// A QXL.WIN: win1_, MDV1 emptied, booted
 static const char *load_win(FILE *f)
 {
     fseek(f, 0, SEEK_END);
     long len = ftell(f);
     rewind(f);
-    if (len <= 0 || len > 64L * 1024 * 1024) { fclose(f); return "QXL.WIN too large (64 MB at most)"; }
+    if (len <= 0 || len > 256L * 1024 * 1024) { fclose(f); return "QXL.WIN too large (256 MB at most)"; }
     uint8_t *d = (uint8_t *)malloc((size_t)len);
     size_t n = d ? fread(d, 1, (size_t)len, f) : 0;
     fclose(f);
     if (!d) return "out of memory";
     if (n != (size_t)len) { free(d); return "cannot read the file"; }
-    uint8_t *m[2];
-    ql_win_info info;
     const char *why = NULL;
-    int k = ql_win_to_mdv(d, n, m, &info, &why);
-    free(d);
-    if (!k) return why ? why : "cannot read the QXL.WIN";
-    for (int i = 0; i < 2; i++) {
-        ql_cart_insert(i, m[i]);
-        free(cart[i]);
-        cart[i] = m[i];
+    if (!ql_windev_mount_mem(d, (uint32_t)n, &why)) {
+        free(d);
+        return why ? why : "cannot read the QXL.WIN";
     }
+    free(win);
+    win = d;
+    ql_cart_insert(0, NULL);
+    free(cart[0]);
+    cart[0] = NULL;
     ql_reset();
     ql_autoboot();
-    (void)info;                     // (files that do not fit are left out)
     return NULL;
 }
 

@@ -28,12 +28,17 @@
 typedef struct {
     const uint8_t *rom, *ipc_rom;
     uint8_t *ram[QL_RAM_BLOCKS];
+    uint8_t *xram;                      // the 512 KB expansion at $40000 (NULL: a 128 KB QL)
+    const uint8_t *ext_rom;             // the plug-in ROM at $C000 (NULL: none)
+    uint32_t ext_size;
+    void (*ext_call)(int fn);           // a byte written to QL_EXT_CALL: the plug-in's host call
     mcs48 ipc;
     zx8302 zx;
     ql_mdv mdv[2];
     uint8_t keys[8];
     uint8_t auto_keys[8];               // keys pressed by ql_autoboot()
     int auto_frame;                     // frames since the reset (-1: off)
+    bool boot_started;                  // a microdrive turned or the plug-in opened a file
     uint8_t keylatch, video_ctrl;
     int comdata_to_ipc, ipc_ipl, zx_irq2, speaker;
     uint32_t ipc_acc, baud_acc, mdv_acc, audio_acc;
@@ -247,7 +252,8 @@ unsigned int QL_HOT cpu_read_byte(unsigned int a)
     a &= 0xfffff;
     if (a >= 0x20000 && a < 0x40000) return *ram_ptr(a);
     if (a < QL_ROM_BYTES) return q.rom[a];
-    if (a < 0x10000) return 0;
+    if (a < 0x10000) return a - QL_ROM_BYTES < q.ext_size ? q.ext_rom[a - QL_ROM_BYTES] : 0;
+    if (a >= 0x40000) return a < 0xc0000 && q.xram ? q.xram[a - 0x40000] : 0;
     return io_read(a);
 }
 
@@ -259,6 +265,10 @@ unsigned int QL_HOT cpu_read_word(unsigned int a)
         return ((unsigned)p[0] << 8) | p[1];
     }
     if (a < QL_ROM_BYTES - 1) return ((unsigned)q.rom[a] << 8) | q.rom[a + 1];
+    if (a >= 0x40000 && a < 0xc0000 - 1 && q.xram) {
+        const uint8_t *p = q.xram + (a - 0x40000);
+        return ((unsigned)p[0] << 8) | p[1];
+    }
     return (cpu_read_byte(a) << 8) | cpu_read_byte(a + 1);
 }
 
@@ -278,7 +288,12 @@ void QL_HOT cpu_write_byte(unsigned int a, unsigned int v)
         mark_dirty(a);
         return;
     }
+    if (a >= 0x40000) {
+        if (a < 0xc0000 && q.xram) q.xram[a - 0x40000] = (uint8_t)v;
+        return;
+    }
     if (a >= 0x18000 && a < 0x20000) io_write(a, (uint8_t)v);
+    else if (a == QL_EXT_CALL && q.ext_call) q.ext_call((int)(v & 0xff));
 }
 
 void QL_HOT cpu_write_word(unsigned int a, unsigned int v)
@@ -289,6 +304,12 @@ void QL_HOT cpu_write_word(unsigned int a, unsigned int v)
         p[0] = (uint8_t)(v >> 8);
         p[1] = (uint8_t)v;
         mark_dirty(a);
+        return;
+    }
+    if (a >= 0x40000 && a < 0xc0000 - 1 && q.xram) {
+        uint8_t *p = q.xram + (a - 0x40000);
+        p[0] = (uint8_t)(v >> 8);
+        p[1] = (uint8_t)v;
         return;
     }
     cpu_write_byte(a, v >> 8);
@@ -341,6 +362,16 @@ void ql_init(const uint8_t *rom, const uint8_t *ipc, uint8_t *const ram[QL_RAM_B
     ql_reset();
 }
 
+void ql_set_ram_expansion(uint8_t *ram512k) { q.xram = ram512k; }
+void ql_boot_opened(void) { q.boot_started = true; }
+
+void ql_set_extension(const uint8_t *rom, uint32_t size, void (*call)(int fn))
+{
+    q.ext_rom = rom;
+    q.ext_size = rom ? (size < 0x4000 ? size : 0x4000) : 0;
+    q.ext_call = call;
+}
+
 void ql_reset(void)
 {
     uint32_t ctr = q.zx.ctr;
@@ -375,11 +406,17 @@ int ql_run_frame(const int16_t **audio)
     q.naudio = 0;
     memset(q.auto_keys, 0, sizeof q.auto_keys);
     if (q.auto_frame >= 0) {
-        // F1 (monitor) at the "F1...monitor F2...TV" prompt (on screen from
-        // frame ~90): QDOS then runs mdv1_boot when there is a cartridge
+        // F1 (monitor) at the "F1...monitor F2...TV" prompt: QDOS then runs
+        // mdv1_boot. The prompt comes after the RAM test (frame ~90 with 128
+        // KB, ~250 with the 640 KB of the expansion and the JS / AH ROMs), so
+        // F1 goes on (15 frames in 40) until QDOS opens the BOOT (the WIN
+        // device's driver sees that open first: ql_boot_opened), or for at
+        // most 12 s without one.
         int f = q.auto_frame++;
-        if (f >= QL_AUTOBOOT_FRAME && f < QL_AUTOBOOT_FRAME + 15) q.auto_keys[QLK_F1 >> 3] |= 1 << (QLK_F1 & 7);
-        if (f >= QL_AUTOBOOT_FRAME + 15) q.auto_frame = -1;
+        if (f == 0) q.boot_started = false;
+        if (q.boot_started || f >= QL_AUTOBOOT_FRAME + 600) q.auto_frame = -1;
+        else if (f >= QL_AUTOBOOT_FRAME && (f - QL_AUTOBOOT_FRAME) % 40 < 15)
+            q.auto_keys[QLK_F1 >> 3] |= 1 << (QLK_F1 & 7);
     }
     int left = QL_FRAME_CYCLES - q.debt;
     while (left > 0) {

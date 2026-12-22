@@ -23,9 +23,9 @@ MACHINES = {
               "driver QL de cMESYS: el mismo código que funciona en la CYD (ESP32) y en la RP2350.",
         media=("Microdrive", "Cargar un cartucho <code>.mdv</code> (formato QLAY, 174930 bytes) en MDV1 y "
                "arrancarlo (reset + F1), insertarlo en MDV1 / MDV2 sin reiniciar, el cartucho incluido en la "
-               "app, o expulsarlos. Un disco duro <code>.win</code> (QXL.WIN de QPC2, SMSQmulator, sQLux o "
-               "Q-emuLator) se copia a dos cartuchos nuevos en MDV1 y MDV2 (unos 126 KB cada uno, el BOOT en "
-               "MDV1) y arranca; <code>win1_</code> pasa a ser <code>mdv1_</code>."),
+               "app, o expulsarlos. Un disco duro <code>.win</code> (QXL.WIN de QPC2, SMSQmulator, sQLux, "
+               "Q-emuLator o QL-SD) es <code>win1_</code> y arranca su BOOT (MDV1 queda vacío). El QL tiene "
+               "la ampliación de 512 KB (640 KB)."),
         reset="Reset en frío, o reset y arranque del cartucho de MDV1.",
         settings="ROM del sistema (JS, JM, Minerva o una de 48 KB elegida por ti)",
         keys=("Teclas QL", "F1–F5, ESC, CTRL+ESPACIO (Break), CTRL+C, CTRL+F5…"),

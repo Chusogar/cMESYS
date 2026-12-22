@@ -59,7 +59,7 @@ sources() {
     case $1 in
         ql) echo "$C/ql/ql_core.c $C/ql/m68k_tables.c $M/cpu/m68k/m68kcpu.c $M/cpu/m68k/m68kops.c
                   $M/cpu/m68k/m68kopac.c $M/cpu/m68k/m68kopdm.c $M/cpu/m68k/m68kopnz.c $M/cpu/mcs48/mcs48.c
-                  $M/machine/zx8302.c $M/machine/ql_mdv.c $M/machine/ql_win.c $M/video/zx8301.c" ;;
+                  $M/machine/zx8302.c $M/machine/ql_mdv.c $M/video/zx8301.c $C/ql/ql_windev.c" ;;
         zxspec) echo "$C/zxspec/zxspec_core.c $C/zxspec/zx48.c $C/zxspec/zx128.c $C/zxspec/zxclone.c
                   $M/cpu/z80dsp/z80dsp.c $M/machine/zx_tape.c $M/machine/zx_snap.c $M/machine/zx_rzx.c
                   $M/machine/zx_inflate.c $M/machine/zx_pbuf.c $M/machine/zx_beta.c $M/machine/zx_nec765.c

@@ -2,17 +2,17 @@
 #include "ql_cart_host.h"
 #include "ql_mdv.h"
 #include "rom_data.h"
-#include "ql_win.h"
+#include "ql_windev.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static char name_buf[QL_CART_HOST_NAME_MAX];
 static uint8_t *ram_image;
-static uint8_t *ram_image2;             // mdv2: a QXL.WIN's second cartridge
+static uint8_t *win_image;              // a QXL.WIN read from memory (the WIN device keeps reading it)
 static ql_cart_sector_fn saved_fn;
 static void *saved_user;
-static enum { H_NONE, H_RAM, H_READER, H_FW } kind;
+static enum { H_NONE, H_RAM, H_READER, H_FW, H_WIN } kind;
 
 const char *ql_cart_host_name(void)
 {
@@ -36,41 +36,58 @@ static void clear_ram(void)
 {
     free(ram_image);
     ram_image = NULL;
-    if (ram_image2) {
-        ql_cart_insert(1, NULL);
-        free(ram_image2);
-        ram_image2 = NULL;
-    }
+
     saved_fn = NULL;
     saved_user = NULL;
 }
 
-// A QXL.WIN container: its files on mdv1 (and mdv2), booted from mdv1
-static bool load_win(const uint8_t *data, size_t n, const char *name)
+// A QXL.WIN as win1_ (ql_windev.h): mdv1 emptied, so that the QL boots from
+// its BOOT (mdv1_ names are win1_'s while mdv1 is empty)
+static void boot_win(const char *name)
 {
-    uint8_t *m[2];
-    ql_win_info info;
+    clear_ram();
+    ql_cart_insert(0, NULL);
+    kind = H_WIN;
+    set_name(name);
+    ql_reset();
+    ql_autoboot();
+}
+
+bool ql_cart_host_load_win(ql_windev_read_fn fn, void *user, uint32_t size, const char *name)
+{
     const char *why = NULL;
-    if (!ql_win_to_mdv(data, n, m, &info, &why)) {
+    if (!ql_windev_mount(fn, user, size, &why)) {
         fprintf(stderr, "%s: %s\n", name ? name : "QXL.WIN", why ? why : "");
         return false;
     }
-    if (info.skipped)
-        fprintf(stderr, "%s: %d of %d files did not fit on the two cartridges\n", name ? name : "QXL.WIN",
-                info.skipped, info.files);
-    clear_ram();
-    ram_image = m[0];
-    ram_image2 = m[1];
-    kind = H_RAM;
-    set_name(name);
-    ql_cart_insert(1, ram_image2);
-    ql_mount(ram_image);
+    free(win_image);
+    win_image = NULL;
+    boot_win(name);
+    return true;
+}
+
+static bool load_win(uint8_t *data, size_t n, const char *name)    // (data: malloc'd, kept)
+{
+    const char *why = NULL;
+    if (n > 0xffffffffu || !ql_windev_mount_mem(data, (uint32_t)n, &why)) {
+        fprintf(stderr, "%s: %s\n", name ? name : "QXL.WIN", why ? why : "");
+        free(data);
+        return false;
+    }
+    free(win_image);
+    win_image = data;
+    boot_win(name);
     return true;
 }
 
 bool ql_cart_host_load_bytes(const void *data, size_t n, const char *name)
 {
-    if (data && ql_win_is((const uint8_t *)data, n)) return load_win((const uint8_t *)data, n, name);
+    if (data && ql_windev_is((const uint8_t *)data, n)) {
+        uint8_t *c = (uint8_t *)malloc(n);
+        if (!c) return false;
+        memcpy(c, data, n);
+        return load_win(c, n, name);
+    }
     if (!data || n != QL_MDV_IMAGE_BYTES) return false;
     uint8_t *b = (uint8_t *)malloc(QL_MDV_IMAGE_BYTES);
     if (!b) return false;
@@ -89,15 +106,15 @@ bool ql_cart_host_load_file(const char *path)
     if (!f) return false;
     uint8_t head[4] = { 0 };
     const bool win = fread(head, 1, 4, f) == 4 && memcmp(head, "QLWA", 4) == 0;
-    if (win) {                                  // a QXL.WIN (up to 64 MB) to cartridges
+    if (win) {                                  // a QXL.WIN (up to 64 MB): win1_
         fseek(f, 0, SEEK_END);
         long len = ftell(f);
         rewind(f);
         uint8_t *d = len > 0 && len <= 64L * 1024 * 1024 ? (uint8_t *)malloc((size_t)len) : NULL;
-        bool ok = d && fread(d, 1, (size_t)len, f) == (size_t)len && load_win(d, (size_t)len, path);
-        free(d);
+        const bool got = d && fread(d, 1, (size_t)len, f) == (size_t)len;
         fclose(f);
-        return ok;
+        if (!got) { free(d); return false; }
+        return load_win(d, (size_t)len, path);
     }
     rewind(f);
     uint8_t *b = (uint8_t *)malloc(QL_MDV_IMAGE_BYTES + 1);
@@ -155,6 +172,10 @@ void ql_cart_host_toggle(void)
         break;
     case H_FW:
         if (ql_mdv_image) ql_mount(ql_mdv_image);
+        break;
+    case H_WIN:                                 // the hard disk: boot it again
+        ql_reset();
+        ql_autoboot();
         break;
     default:
         if (ql_mdv_image) {

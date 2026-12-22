@@ -375,7 +375,7 @@ main/
   video/                     atari_mo, tc0180vcu, zx8301, mos6569, tms9918, v9938, sega_vdp,
                              sega_315_5313, nes_ppu, gb_ppu, gba_ppu, snes_ppu, huc6270, maria, tia
   machine/                   via6522, mos6526, mos6532, slapstic, tc0140syt, eeprom93c46, i2cmem,
-                             sega_315_5195, taito68705, namco5x, zx8302, ql_mdv, ql_win, zx_tape, zx_snap,
+                             sega_315_5195, taito68705, namco5x, zx8302, ql_mdv, zx_tape, zx_snap,
                              zx_rzx, zx_inflate, zx_beta, zx_nec765, zx_pbuf, c1541, msx_cart,
                              msx_disk, psx_* (CD-ROM, DMA, GPU, MDEC, SPU, timers, mandos)
   drivers/
@@ -839,7 +839,7 @@ Los frontends comunes de los ordenadores están en `main/drivers/computers/commo
 
 68008 a 7,5 MHz, ZX8301 (vídeo), ZX8302 (reloj, enlace con el IPC, microdrives) e IPC 8749. El reparto de tiempo es el de dsp-cpp: el 68008 corre en tramos de 128 ciclos y tras cada uno avanzan el IPC, el enlace serie y el microdrive. Montar un cartucho reinicia la máquina y pulsa F1 en el frame 110. En el CYD la RAM va en 4 bloques de 32 KB y solo se redibujan las franjas escritas. Pantallas de inicio idénticas a MAME; Psion Chess carga del microdrive en unos 32 s.
 
-Un disco duro `.win` (QXL.WIN de QPC2, SMSQmulator, sQLux, Q-emuLator o QL-SD) se convierte al cargarlo (`machine/ql_win.c`): sus ficheros, de todas las carpetas, pasan a dos cartuchos nuevos en `mdv1_` y `mdv2_`, de unos 126 KB cada uno, con el `BOOT` en `mdv1_`, y el QL arranca de `mdv1_`. Dentro de los ficheros, `win1_` y `win2_` se cambian por `mdv1_` y `mdv2_`, así que un `BOOT` que carga de `win1_` carga del cartucho. Los ficheros que no caben se quedan fuera. El QL tiene 128 KB, así que los programas que piden más memoria no arrancan. Escritorio, web, Windows y Android; en la CYD y la Pico, no, porque no tienen RAM para el `.win` entero.
+Un disco duro `.win` (QXL.WIN de QPC2, SMSQmulator, sQLux, Q-emuLator o QL-SD) es `win1_` (`ql/ql_windev.c`): una ROM de extensión en `$C000` (`ql/ql_windev.s`, ensamblada con `tools/gen_ql_windev.sh`) enlaza al arrancar un driver de QDOS cuyas llamadas hace el emulador en C (una escritura en `$FFFE`). Lee los ficheros de todas las carpetas, por su nombre completo (`juegos_boot`); es de solo lectura. Al cargar un `.win`, MDV1 se vacía y, mientras esté vacío, `mdv1_` también es `win1_`: el QL arranca el `BOOT` del disco. El QL tiene además la ampliación de 512 KB en `$40000` (640 KB), que piden juegos como Batman o La Abadía del Crimen. El arranque automático pulsa F1 hasta que QDOS abre el `BOOT`, porque con 640 KB el aviso F1/F2 tarda más. En escritorio, web, Windows y Android, el `.win` se lee de memoria; en la CYD y la Pico, de la microSD a medida que se usa. Los 640 KB están en todos salvo en la CYD y la Pico, que no tienen RAM para ellos (la VGA32 los pone en su PSRAM).
 
 ### ZX Spectrum y clones
 
