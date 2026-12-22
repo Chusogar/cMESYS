@@ -8,7 +8,8 @@
 //   F9   cartridge menu (open from disk / upload / firmware / eject)
 //   F6   the QL's F1 (F2-F5 are the QL's)
 //   F12  reset            close the window to quit
-// Drag-and-drop a .mdv onto the window (or upload on the web) to load it.
+// Drag-and-drop a .mdv onto the window (or upload on the web) to load it; a
+// QXL.WIN container goes to mdv1 (and mdv2) as cartridges (machine/ql_win.h).
 //
 // Tests: SDL_PORT_FRAMES / SDL_PORT_SHOT (sdl_port.h), QL_MOUNT_AT=n presses
 // F1 at frame n.
@@ -96,8 +97,8 @@ static char *pick_mdv_path(void)
 #else
     // Prefer zenity, then kdialog; otherwise tell the user to drag-and-drop.
     const char *cmds[] = {
-        "zenity --file-selection --title='QL cartridge (.mdv)' --file-filter='QLAY MDV, ZIP|*.mdv *.MDV *.zip *.ZIP' 2>/dev/null",
-        "kdialog --getopenfilename . '*.mdv *.zip' 2>/dev/null",
+        "zenity --file-selection --title='QL cartridge (.mdv)' --file-filter='QLAY MDV, QXL.WIN, ZIP|*.mdv *.MDV *.win *.WIN *.zip *.ZIP' 2>/dev/null",
+        "kdialog --getopenfilename . '*.mdv *.win *.zip' 2>/dev/null",
         NULL
     };
     for (int i = 0; cmds[i]; i++) {
@@ -129,7 +130,7 @@ static void load_one(const char *path)
         snprintf(s, sizeof s, "Mounted %s", ql_cart_host_name());
         menu_note(s);
     } else {
-        menu_note("Not a QLAY .mdv (174930 bytes)");
+        menu_note("Not a QLAY .mdv (174930 bytes) or a QXL.WIN");
     }
     set_title();
 }
@@ -138,7 +139,7 @@ static void load_one(const char *path)
 static void apply_path(const char *path)
 {
     char why[128];
-    char *p = comp_zip_resolve(path, "*.mdv", frame, QL_W, QL_H, why, sizeof why);
+    char *p = comp_zip_resolve(path, "*.mdv *.win", frame, QL_W, QL_H, why, sizeof why);
     if (why[0]) menu_note(why);
     if (p) {
         load_one(p);
@@ -245,10 +246,7 @@ int main(int argc, char **argv)
 {
     sdl_port_args(&argc, argv);         // --mute, --sound, --scale N
     if (argc > 1) {
-        if (!ql_cart_host_load_file(argv[1])) {
-            fprintf(stderr, "%s: not a QLAY .mdv (174930 bytes)\n", argv[1]);
-            return 1;
-        }
+        // (mounted after ql_init, which empties the drives)
     } else if (ql_mdv_image) {
         // Do not auto-boot; user mounts via F1 / menu. Remember firmware as default.
         // kind stays H_NONE until firmware()/toggle — seed via a silent kind set:
@@ -262,6 +260,10 @@ int main(int argc, char **argv)
     for (int i = 0; i < QL_RAM_BLOCKS; i++) blocks[i] = ram[i];
     if (!ql_rom_load()) sdl_port_rom_error();
     ql_init(ql_rom, ql_ipc_rom, blocks, (uint32_t)time(NULL));
+    if (argc > 1 && !ql_cart_host_load_file(argv[1])) {
+        fprintf(stderr, "%s: not a QLAY .mdv (174930 bytes) or a QXL.WIN\n", argv[1]);
+        return 1;
+    }
 
     sdl_port_cfg cfg = { "Sinclair QL", QL_W, QL_H, 2, QL_AUDIO_RATE, QL_FPS, true };
     if (!sdl_port_open(&cfg)) return 1;

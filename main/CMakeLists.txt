@@ -117,7 +117,7 @@ elseif(GAME STREQUAL "polepos" OR GAME STREQUAL "polepos2")
     set(DEFS)
 elseif(GAME STREQUAL "ql")
     set(SRCS ${D}/ql_cyd.c ${D}/ql_core.c ${D}/ql_view.c ${D}/ql_cart_host.c ${D}/ql_sd_esp.c ${D}/rom_data.c ${D}/m68k_tables.c ${M68K}
-             cpu/mcs48/mcs48.c machine/zx8302.c machine/ql_mdv.c video/zx8301.c)
+             cpu/mcs48/mcs48.c machine/zx8302.c machine/ql_mdv.c machine/ql_win.c video/zx8301.c)
     set(DEFS M68K_FLASH_TABLES)
     set(QL_SD_REQ fatfs sdmmc)
 elseif(GAME STREQUAL "cpc6128")

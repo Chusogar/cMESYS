@@ -9,7 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** The Sinclair QL: its system ROM (JS, JM, Minerva or one of the phone's
- *  files) and the microdrive cartridges (QLAY .mdv). Key codes: the IPC's
+ *  files) and the microdrive cartridges (QLAY .mdv; a QXL.WIN becomes the
+ *  cartridges in MDV1 and MDV2). Key codes: the IPC's
  *  matrix row * 8 + bit (ql_core.h). */
 final class QL extends Machine {
     static int k(int row, int bit) { return (row << 3) | bit; }
@@ -99,7 +100,7 @@ final class QL extends Machine {
 
     @Override String mediaLabel() { return "Microdrive"; }
 
-    @Override String mediaExtensions() { return ".mdv"; }
+    @Override String mediaExtensions() { return ".mdv .win"; }
 
     @Override
     void mediaMenu(final MachineActivity a, List<SoftMenu.Item> items, int status) {

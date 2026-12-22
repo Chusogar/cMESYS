@@ -171,7 +171,7 @@ else ifeq ($(GAME),$(filter $(GAME),polepos polepos2))
   DEFS :=
 else ifeq ($(GAME),ql)
   SRC  := $(D)/ql_sdl.c $(D)/ql_core.c $(D)/ql_view.c $(D)/ql_cart_host.c $(D)/rom_data.c $(M68K) $(M)/cpu/mcs48/mcs48.c \
-          $(M)/machine/zx8302.c $(M)/machine/ql_mdv.c $(M)/video/zx8301.c
+          $(M)/machine/zx8302.c $(M)/machine/ql_mdv.c $(M)/machine/ql_win.c $(M)/video/zx8301.c
   DEFS :=
 else ifeq ($(GAME),cpc6128)
   SRC  := $(D)/cpc_sdl.c $(D)/cpc_core.c $(D)/rom_data.c $(M)/cpu/z80dsp/z80dsp.c $(M)/sound/ay8910.c \

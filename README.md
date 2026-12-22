@@ -375,7 +375,7 @@ main/
   video/                     atari_mo, tc0180vcu, zx8301, mos6569, tms9918, v9938, sega_vdp,
                              sega_315_5313, nes_ppu, gb_ppu, gba_ppu, snes_ppu, huc6270, maria, tia
   machine/                   via6522, mos6526, mos6532, slapstic, tc0140syt, eeprom93c46, i2cmem,
-                             sega_315_5195, taito68705, namco5x, zx8302, ql_mdv, zx_tape, zx_snap,
+                             sega_315_5195, taito68705, namco5x, zx8302, ql_mdv, ql_win, zx_tape, zx_snap,
                              zx_rzx, zx_inflate, zx_beta, zx_nec765, zx_pbuf, c1541, msx_cart,
                              msx_disk, psx_* (CD-ROM, DMA, GPU, MDEC, SPU, timers, mandos)
   drivers/
@@ -838,6 +838,8 @@ Los frontends comunes de los ordenadores están en `main/drivers/computers/commo
 ### Sinclair QL
 
 68008 a 7,5 MHz, ZX8301 (vídeo), ZX8302 (reloj, enlace con el IPC, microdrives) e IPC 8749. El reparto de tiempo es el de dsp-cpp: el 68008 corre en tramos de 128 ciclos y tras cada uno avanzan el IPC, el enlace serie y el microdrive. Montar un cartucho reinicia la máquina y pulsa F1 en el frame 110. En el CYD la RAM va en 4 bloques de 32 KB y solo se redibujan las franjas escritas. Pantallas de inicio idénticas a MAME; Psion Chess carga del microdrive en unos 32 s.
+
+Un disco duro `.win` (QXL.WIN de QPC2, SMSQmulator, sQLux, Q-emuLator o QL-SD) se convierte al cargarlo (`machine/ql_win.c`): sus ficheros, de todas las carpetas, pasan a dos cartuchos nuevos en `mdv1_` y `mdv2_`, de unos 126 KB cada uno, con el `BOOT` en `mdv1_`, y el QL arranca de `mdv1_`. Dentro de los ficheros, `win1_` y `win2_` se cambian por `mdv1_` y `mdv2_`, así que un `BOOT` que carga de `win1_` carga del cartucho. Los ficheros que no caben se quedan fuera. El QL tiene 128 KB, así que los programas que piden más memoria no arrancan. Escritorio, web, Windows y Android; en la CYD y la Pico, no, porque no tienen RAM para el `.win` entero.
 
 ### ZX Spectrum y clones
 
