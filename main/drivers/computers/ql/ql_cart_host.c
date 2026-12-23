@@ -10,9 +10,10 @@
 static char name_buf[QL_CART_HOST_NAME_MAX];
 static uint8_t *ram_image;
 static uint8_t *win_image;              // a QXL.WIN read from memory (the WIN device keeps reading it)
+static uint8_t *flp_image;              // the floppy disk in flp1 (the same)
 static ql_cart_sector_fn saved_fn;
 static void *saved_user;
-static enum { H_NONE, H_RAM, H_READER, H_FW, H_WIN } kind;
+static enum { H_NONE, H_RAM, H_READER, H_FW, H_WIN, H_FLP } kind;
 
 const char *ql_cart_host_name(void)
 {
@@ -47,6 +48,9 @@ static void boot_win(const char *name)
 {
     clear_ram();
     ql_cart_insert(0, NULL);
+    ql_flp_unmount(1);
+    free(flp_image);
+    flp_image = NULL;
     kind = H_WIN;
     set_name(name);
     ql_reset();
@@ -80,8 +84,55 @@ static bool load_win(uint8_t *data, size_t n, const char *name)    // (data: mal
     return true;
 }
 
+// A floppy disk image in flp1 (data: malloc'd, kept). The first boots it
+// (mdv1 emptied: mdv1_ names are flp1_'s); while the QL runs from a floppy
+// disk, the next ones are a disk change (no reset).
+static void boot_flp(const char *name)
+{
+    set_name(name);
+    if (kind == H_FLP) return;
+    clear_ram();
+    ql_cart_insert(0, NULL);
+    kind = H_FLP;
+    ql_reset();
+    ql_autoboot();
+}
+
+bool ql_cart_host_load_flp(ql_windev_read_fn fn, void *user, uint32_t size, const char *name)
+{
+    const char *why = NULL;
+    if (!ql_flp_mount(1, fn, user, size, &why)) {
+        fprintf(stderr, "%s: %s\n", name ? name : "floppy disk", why ? why : "");
+        return false;
+    }
+    free(flp_image);
+    flp_image = NULL;
+    boot_flp(name);
+    return true;
+}
+
+static bool load_flp(uint8_t *data, size_t n, const char *name)
+{
+    const char *why = NULL;
+    if (n > 0xffffffffu || !ql_flp_mount_mem(1, data, (uint32_t)n, &why)) {
+        fprintf(stderr, "%s: %s\n", name ? name : "floppy disk", why ? why : "");
+        free(data);
+        return false;
+    }
+    free(flp_image);
+    flp_image = data;
+    boot_flp(name);
+    return true;
+}
+
 bool ql_cart_host_load_bytes(const void *data, size_t n, const char *name)
 {
+    if (data && ql_flp_is((const uint8_t *)data, n)) {
+        uint8_t *c = (uint8_t *)malloc(n);
+        if (!c) return false;
+        memcpy(c, data, n);
+        return load_flp(c, n, name);
+    }
     if (data && ql_windev_is((const uint8_t *)data, n)) {
         uint8_t *c = (uint8_t *)malloc(n);
         if (!c) return false;
@@ -105,8 +156,9 @@ bool ql_cart_host_load_file(const char *path)
     FILE *f = fopen(path, "rb");
     if (!f) return false;
     uint8_t head[4] = { 0 };
-    const bool win = fread(head, 1, 4, f) == 4 && memcmp(head, "QLWA", 4) == 0;
-    if (win) {                                  // a QXL.WIN (up to 64 MB): win1_
+    const bool got4 = fread(head, 1, 4, f) == 4;
+    const bool win = got4 && ql_windev_is(head, 4), flp = got4 && ql_flp_is(head, 4);
+    if (win || flp) {                           // a QXL.WIN (up to 64 MB): win1_; a floppy: flp1_
         fseek(f, 0, SEEK_END);
         long len = ftell(f);
         rewind(f);
@@ -114,7 +166,7 @@ bool ql_cart_host_load_file(const char *path)
         const bool got = d && fread(d, 1, (size_t)len, f) == (size_t)len;
         fclose(f);
         if (!got) { free(d); return false; }
-        return load_win(d, (size_t)len, path);
+        return win ? load_win(d, (size_t)len, path) : load_flp(d, (size_t)len, path);
     }
     rewind(f);
     uint8_t *b = (uint8_t *)malloc(QL_MDV_IMAGE_BYTES + 1);
@@ -173,7 +225,8 @@ void ql_cart_host_toggle(void)
     case H_FW:
         if (ql_mdv_image) ql_mount(ql_mdv_image);
         break;
-    case H_WIN:                                 // the hard disk: boot it again
+    case H_WIN:                                 // the hard disk / the floppy: boot it again
+    case H_FLP:
         ql_reset();
         ql_autoboot();
         break;

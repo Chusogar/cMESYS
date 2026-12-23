@@ -54,7 +54,12 @@ void ql_init(const uint8_t *rom, const uint8_t *ipc, uint8_t *const ram[QL_RAM_B
 // (ql_windev.h: the WIN device).
 #define QL_RAM_EXPANSION 0x80000
 #define QL_EXT_CALL      0xfffe
-void ql_set_ram_expansion(uint8_t *ram512k);
+// RAM from $40000 (bytes: 512 KB a 640 KB QL, 768 KB an 896 KB one, as a
+// Trump Card's: the most in the QL's 1 MB): after ql_init (a 128 KB QL)
+#define QL_XRAM_512K     (512u * 1024)
+#define QL_XRAM_896K     (768u * 1024)
+#define QL_XRAM_MAX      QL_XRAM_896K
+void ql_set_ram_expansion(uint8_t *ram, uint32_t bytes);
 void ql_set_extension(const uint8_t *rom, uint32_t size, void (*call)(int fn));
 void ql_reset(void);
 // One 50.08 Hz frame (vsync interrupt at its end). Returns the number of

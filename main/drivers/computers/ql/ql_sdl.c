@@ -9,8 +9,9 @@
 //   F6   the QL's F1 (F2-F5 are the QL's)
 //   F12  reset            close the window to quit
 // Drag-and-drop a .mdv onto the window (or upload on the web) to load it; a
-// QXL.WIN hard disk (.win) becomes win1_ and boots (ql_windev.h). The QL has
-// the 512 KB expansion (640 KB).
+// QXL.WIN hard disk (.win) becomes win1_ and boots, a floppy disk image (.img)
+// flp1_ and boots, and the next .img dropped is a disk change (ql_windev.h).
+// The QL has 896 KB (a Trump Card's 768 KB expansion).
 //
 // Tests: SDL_PORT_FRAMES / SDL_PORT_SHOT (sdl_port.h), QL_MOUNT_AT=n presses
 // F1 at frame n.
@@ -98,8 +99,8 @@ static char *pick_mdv_path(void)
 #else
     // Prefer zenity, then kdialog; otherwise tell the user to drag-and-drop.
     const char *cmds[] = {
-        "zenity --file-selection --title='QL cartridge (.mdv)' --file-filter='QLAY MDV, QXL.WIN, ZIP|*.mdv *.MDV *.win *.WIN *.zip *.ZIP' 2>/dev/null",
-        "kdialog --getopenfilename . '*.mdv *.win *.zip' 2>/dev/null",
+        "zenity --file-selection --title='QL cartridge (.mdv)' --file-filter='QLAY MDV, QXL.WIN, floppy IMG, ZIP|*.mdv *.MDV *.win *.WIN *.img *.IMG *.zip *.ZIP' 2>/dev/null",
+        "kdialog --getopenfilename . '*.mdv *.win *.img *.zip' 2>/dev/null",
         NULL
     };
     for (int i = 0; cmds[i]; i++) {
@@ -131,7 +132,7 @@ static void load_one(const char *path)
         snprintf(s, sizeof s, "Mounted %s", ql_cart_host_name());
         menu_note(s);
     } else {
-        menu_note("Not a QLAY .mdv (174930 bytes) or a QXL.WIN");
+        menu_note("Not a QLAY .mdv (174930 bytes), a QXL.WIN or a QL floppy");
     }
     set_title();
 }
@@ -140,7 +141,7 @@ static void load_one(const char *path)
 static void apply_path(const char *path)
 {
     char why[128];
-    char *p = comp_zip_resolve(path, "*.mdv *.win", frame, QL_W, QL_H, why, sizeof why);
+    char *p = comp_zip_resolve(path, "*.mdv *.win *.img", frame, QL_W, QL_H, why, sizeof why);
     if (why[0]) menu_note(why);
     if (p) {
         load_one(p);
@@ -261,11 +262,11 @@ int main(int argc, char **argv)
     for (int i = 0; i < QL_RAM_BLOCKS; i++) blocks[i] = ram[i];
     if (!ql_rom_load()) sdl_port_rom_error();
     ql_init(ql_rom, ql_ipc_rom, blocks, (uint32_t)time(NULL));
-    static uint8_t xram[QL_RAM_EXPANSION];          // a 640 KB QL
-    ql_set_ram_expansion(xram);
-    ql_windev_install();                            // win1_: a QXL.WIN (ql_windev.h)
+    static uint8_t xram[QL_XRAM_896K];              // an 896 KB QL
+    ql_set_ram_expansion(xram, sizeof xram);
+    ql_windev_install();                            // win1_, flp1_ (ql_windev.h)
     if (argc > 1 && !ql_cart_host_load_file(argv[1])) {
-        fprintf(stderr, "%s: not a QLAY .mdv (174930 bytes) or a QXL.WIN\n", argv[1]);
+        fprintf(stderr, "%s: not a QLAY .mdv (174930 bytes), a QXL.WIN or a QL floppy (.img)\n", argv[1]);
         return 1;
     }
 
