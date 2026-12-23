@@ -15,7 +15,7 @@
 
         .text
 base:   .long   0x4afb0001
-        .word   0                       | no SuperBASIC procedures
+        .word   0                       | no SuperBASIC procedures (the Next's QL core: procs)
         .word   init-base
         .word   21
         .ascii  "cMESYS WIN driver   \n"
@@ -66,3 +66,25 @@ close:  move.b  #4,HOST
         jsr     (a2)
         moveq   #0,d0
         rts
+
+| The SuperBASIC procedures of the Next's QL core that do nothing here (word 4
+| of the header points to them only as that core: ql_windev_install_next)
+        .even
+procs:  .word   2
+        .word   nothing-.
+        .byte   5
+        .ascii  "FCOFF"
+        .even
+        .word   nothing-.
+        .byte   4
+        .ascii  "FCON"
+        .even
+        .word   0                       | (no more procedures)
+        .word   0                       | no functions
+        .word   0
+nothing:
+        moveq   #0,d0
+        rts
+
+| (the last word: where procs is)
+        .word   procs-base
