@@ -6,12 +6,14 @@
 #include "../ql/ql_windev.h"
 #include "../../../video/zx8301.h"
 #include "../../../rom/romfs.h"
+#include "../../../ports/esp32-cyd/font5x7.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 static struct {
     bool on;
+    const char *err;                // the QL could not start: why (snql_error)
     uint8_t *rom, *ipc, *ram[QL_RAM_BLOCKS], *xram;
     // the card's FAT32 volume
     blkfile *card;
@@ -160,10 +162,55 @@ static int win_read(void *u, uint32_t off, void *dst, uint32_t len)
 
 // ---------------------------------------------------------------------------
 
-bool snql_active(void) { return S.on; }
+bool snql_active(void) { return S.on || S.err; }
+
+// Why the QL could not start, on the screen (until a hard reset): the Next
+// does not just restart, as if the core had not been chosen
+void snql_error(const char *why)
+{
+    snql_stop();
+    S.err = why;
+}
+
+static void err_row(int y, uint32_t *o32, uint16_t *o16, int width)
+{
+    for (int x = 0; x < width; x++) { if (o32) o32[x] = 0x0000aa; else o16[x] = 0x0015; }
+    const char *m = S.err;
+    int lines = 1;
+    for (const char *p = m; *p; p++) lines += *p == '\n';
+    static const char back[] = "APAGA Y ENCIENDE PARA VOLVER AL NEXT";
+    const int lh = 20, top = (SN_H - (lines + 2) * lh) / 2;
+    int l = (y - top) / lh, r = (y - top) % lh / 2;
+    if (y < top || r >= 7) return;
+    const char *t = NULL;
+    int n = 0;
+    if (l < lines) {
+        t = m;
+        for (int i = 0; i < l; i++) t = strchr(t, '\n') + 1;
+        const char *e = strchr(t, '\n');
+        n = e ? (int)(e - t) : (int)strlen(t);
+    } else if (l == lines + 1) {
+        t = back;
+        n = (int)strlen(back);
+    } else {
+        return;
+    }
+    const int x0 = (width - n * 12) / 2;
+    for (int i = 0; i < n; i++) {
+        unsigned c = (unsigned char)t[i];
+        if (c < 32 || c > 90) c = ' ';
+        for (int cx = 0; cx < 5; cx++) {
+            if (!(font5x7[c - 32][cx] >> r & 1)) continue;
+            int x = x0 + i * 12 + cx * 2;
+            if (x < 0 || x + 1 >= width) continue;
+            if (o32) o32[x] = o32[x + 1] = 0xffffff; else o16[x] = o16[x + 1] = 0xffff;
+        }
+    }
+}
 
 void snql_stop(void)
 {
+    S.err = NULL;
     if (!S.on) return;
     ql_windev_unmount();
     free(S.rom); free(S.ipc); free(S.xram); free(S.clus);
@@ -174,9 +221,9 @@ void snql_stop(void)
 const char *snql_start(blkfile *card)
 {
     snql_stop();
-    if (!card || !card->read) return "no SD card";
+    if (!card || !card->read) return "NUCLEO QL: NO HAY TARJETA SD";
     S.card = card;
-    if (!fat32_open()) return "the SD card is not FAT32";
+    if (!fat32_open()) return "NUCLEO QL: LA TARJETA SD NO ES FAT32";
     // the system ROM: the core's from the card, else the QL's own
     static const char *const roms[] = {
         "MACHINES   /QL         /MIN198A1ROM", "MACHINES   /QL         /JS4M    ROM", NULL };
@@ -193,11 +240,11 @@ const char *snql_start(blkfile *card)
     S.ipc = romfs_get_any(sets, ipc, &n, NULL);
     if (S.ipc && n < QL_IPC_BYTES) { free(S.ipc); S.ipc = NULL; }
     romfs_release();
-    const char *why = !S.rom ? "QL core: no system ROM (machines/ql/min198a1.rom)"
-                    : !S.ipc ? "QL core: no ipc8049.ic24 (2 KB) in roms/ql" : NULL;
+    const char *why = !S.rom ? "NUCLEO QL: FALTA LA ROM DEL QL\nMACHINES/QL/MIN198A1.ROM EN LA TARJETA"
+                    : !S.ipc ? "NUCLEO QL: FALTA LA ROM DEL IPC DEL QL\nIPC8049.IC24 (2 KB) O QL.ZIP\nEN LA CARPETA DE ROMS" : NULL;
     for (int i = 0; !why && i < QL_RAM_BLOCKS; i++)
-        if (!(S.ram[i] = (uint8_t *)calloc(1, 0x8000))) why = "out of memory";
-    if (!why && !(S.xram = (uint8_t *)calloc(1, QL_XRAM_896K))) why = "out of memory";
+        if (!(S.ram[i] = (uint8_t *)calloc(1, 0x8000))) why = "NUCLEO QL: SIN MEMORIA";
+    if (!why && !(S.xram = (uint8_t *)calloc(1, QL_XRAM_896K))) why = "NUCLEO QL: SIN MEMORIA";
     if (why) { S.on = true; snql_stop(); return why; }
 
     S.on = true;
@@ -277,6 +324,12 @@ static void keys_from(const bool *held)
 
 int snql_run_frame(const bool *held, const int16_t **audio, int rate)
 {
+    if (!S.on) {                        // (the error screen: silence)
+        memset(S.audio, 0, sizeof S.audio);
+        if (audio) *audio = S.audio;
+        int n = rate / 50;
+        return n < (int)(sizeof S.audio / sizeof S.audio[0]) ? n : (int)(sizeof S.audio / sizeof S.audio[0]);
+    }
     keys_from(held);
     const int16_t *a = NULL;
     int n = ql_run_frame(&a);
@@ -293,6 +346,7 @@ int snql_run_frame(const bool *held, const int16_t **audio, int rate)
 // The QL's 512 dots in the middle of the Next's 640
 void snql_render_row(int y, uint32_t *out, int width)
 {
+    if (!S.on) { err_row(y, out, NULL, width); return; }
     uint8_t row[QL_W];
     zx8301_render_row(ql_screen(), ql_video_control(), ql_flash(), y, row);
     const int x0 = (width - QL_W) / 2;
@@ -304,6 +358,7 @@ void snql_render_row(int y, uint32_t *out, int width)
 
 void snql_render_row565(int y, uint16_t *out, int width)
 {
+    if (!S.on) { err_row(y, NULL, out, width); return; }
     uint8_t row[QL_W];
     zx8301_render_row(ql_screen(), ql_video_control(), ql_flash(), y, row);
     const int x0 = (width - QL_W) / 2;

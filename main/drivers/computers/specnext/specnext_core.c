@@ -1343,8 +1343,11 @@ static void reg_w(uint8_t reg, uint8_t v)
 #if SN_QLCORE
             if (flash_core_is_ql(N.nr_10_coreid)) {    // the QL core: the machine becomes a QL
                 const char *why = snql_start(&N.sd.f);
-                if (!why) break;
-                fprintf(stderr, "specnext: %s\n", why);
+                if (why) {
+                    fprintf(stderr, "specnext: %s\n", why);
+                    snql_error(why);    // (on the screen, until a hard reset)
+                }
+                break;
             }
 #endif
             N.hard_reset_pending = true;

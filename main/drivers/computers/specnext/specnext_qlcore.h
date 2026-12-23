@@ -19,6 +19,8 @@
 // Becomes the QL, its files from the card; NULL, or why not
 const char *snql_start(blkfile *card);
 void snql_stop(void);
+// Shows why it could not start, until snql_stop (a hard reset)
+void snql_error(const char *why);
 bool snql_active(void);
 // One frame with the Next's keys held (NK_COUNT): samples at rate in *audio
 int snql_run_frame(const bool *held, const int16_t **audio, int rate);
