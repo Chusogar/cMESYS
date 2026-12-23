@@ -45,5 +45,7 @@ int ql_flp_files(int drive);
 // Puts the plug-in ROM in the QL: after each ql_init (QDOS links the driver
 // at its start-up, so before the reset that boots it).
 void ql_windev_install(void);
+// ... and SuperBASIC's FCOFF and FCON, doing nothing (the Next's QL core)
+void ql_windev_install_next(void);
 
 #endif

@@ -81,7 +81,10 @@ sources() {
                   $M/cpu/musashi/softfloat/softfloat.c $M/machine/via6522.c $M/machine/iwm.c $M/machine/mac_dsk.c
                   $M/machine/ncr5380.c $M/sound/asc.c $M/machine/blkfile.c" ;;
         specnext) echo "$C/specnext/specnext_core.c $M/cpu/z80dsp/z80dsp.c $M/sound/ay8910.c $M/machine/sdcard_spi.c
-                  $M/machine/zxn_dma.c $M/machine/blkfile.c" ;;
+                  $M/machine/zxn_dma.c $M/machine/blkfile.c $C/specnext/specnext_qlcore.c $C/ql/ql_core.c
+                  $C/ql/m68k_tables.c $M/cpu/m68k/m68kcpu.c $M/cpu/m68k/m68kops.c $M/cpu/m68k/m68kopac.c
+                  $M/cpu/m68k/m68kopdm.c $M/cpu/m68k/m68kopnz.c $M/cpu/mcs48/mcs48.c $M/machine/zx8302.c
+                  $M/machine/ql_mdv.c $M/video/zx8301.c $C/ql/ql_windev.c" ;;
         exelv) echo "$C/exelv/exelv_core.c $C/exelv/exelv_tape.c $M/cpu/tms7000/tms7000.c $M/video/tms3556.c
                   $M/sound/tms5220.c $M/drivers/consoles/common/cons_util.c" ;;
         oric) echo "$C/oric/oric_core.c $M/cpu/m6502/m65xx.c $M/machine/via6522.c $M/machine/wd179x.c
@@ -138,6 +141,9 @@ build() {
         exelv) rd="$C/exelv/rom_data_exl100.c $C/exelv/rom_load.c" ;;
         ql|cpc|c64|amiga|atarist|apple2gs|macplus|macii|specnext|samcoupe) rd="$C/$mach/rom_data.c $C/$mach/rom_load.c" ;;
     esac
+    # the Next's QL core: the QL's 68000 set-up (m68k_game_conf.h)
+    local extra=""
+    [ "$mach" = specnext ] && extra="-DSN_QLCORE=1 -idirafter $C/ql"
     SRCS="$(echo $SRCS $rd $M/rom/romfs.c $M/rom/romimg.c $M/machine/zx_inflate.c | tr ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ')"
     for abi in arm64-v8a x86_64; do
         local triple
@@ -153,7 +159,7 @@ build() {
                 -ffunction-sections -fdata-sections -fvisibility=hidden \
                 -isystem "$RES_INC" -isystem "$HERE/jni/libc" -isystem "$JDK_INC" -isystem "$JDK_INC/linux" \
                 -DM68K_FLASH_TABLES -DCMESYS_ROMS_EXTERNAL -I"$HERE/jni" -I"$C/$mach" -I"$M/drivers/consoles/$mach" -I"$M/drivers/consoles/common" -I"$M/cpu" -I"$M/cpu/m68k" -I"$M/cpu/mcs48" \
-                -I"$M/cpu/m6502" -I"$M/cpu/w65c816" -I"$M/cpu/z80" -I"$M/sound" -I"$M/machine" -I"$M/video" -w -c "$f" -o "$o"
+                -I"$M/cpu/m6502" -I"$M/cpu/w65c816" -I"$M/cpu/z80" -I"$M/sound" -I"$M/machine" -I"$M/video" $extra -w -c "$f" -o "$o"
             objs="$objs $o"
         done
         # Android's libc as a stub with the functions the core calls (resolved by

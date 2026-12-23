@@ -15,6 +15,15 @@
 #include "ay8910.h"
 #include "sdcard_spi.h"
 #include "zxn_dma.h"
+// The Next's QL core as cMESYS's QL (specnext_qlcore.c, linked with the QL's
+// sources): the builds that have them define SN_QLCORE=1
+#if !defined(SN_QLCORE) || defined(ESP_PLATFORM) || defined(PICO_ON_DEVICE) || defined(PICO_BAND)
+#undef SN_QLCORE
+#define SN_QLCORE 0                     // (the boards: no flash to hold it)
+#endif
+#if SN_QLCORE
+#include "specnext_qlcore.h"
+#endif
 
 #define RAM_PAGES 256                   // 2 MB of 8 KB pages
 #define MACHINE_ID 0x08                 // "Emulators"
@@ -72,6 +81,13 @@ static struct {
     ay8910 ay[3];
     zxn_dma dma;
     sdspi sd;
+    struct {                            // the SPI flash (W25Q128, 16 MB): the cores
+        uint8_t *mem;                   // (NULL: none on the boards; all $FF)
+        bool sel, wel;
+        uint8_t cmd;
+        int n;
+        uint32_t addr;
+    } fl;
 
     uint8_t *sram;
     const uint8_t *boot_rom;
@@ -563,6 +579,94 @@ static void port_e3_w(uint8_t data)
     bank_update_range(0, 2);
 }
 
+// ---- the SPI flash (port $E7 = $7F selects it): the extra cores ----
+#if defined(ESP_PLATFORM) || defined(PICO_ON_DEVICE) || defined(PICO_BAND)
+#define SN_FLASH_BYTES 0u                // (no RAM for it: reads $FF)
+#else
+#define SN_FLASH_BYTES (16u << 20)
+#endif
+
+static void flash_select(bool on)
+{
+    if (N.fl.sel && !on && N.fl.cmd == 0x02) N.fl.wel = false;     // a page programmed
+    N.fl.sel = on;
+    N.fl.n = 0;
+}
+
+#if SN_QLCORE
+// The core in flash slot c (512 KB each, its .bit): the QL's ("ql.ncd")?
+static bool flash_core_is_ql(int c)
+{
+    if (!N.fl.mem || c <= 0 || (uint32_t)(c + 1) * 0x80000 > SN_FLASH_BYTES) return false;
+    const uint8_t *h = N.fl.mem + (uint32_t)c * 0x80000;
+    return h[13] == 'a' && (h[16] | 0x20) == 'q' && (h[17] | 0x20) == 'l' && h[18] == '.';
+}
+#endif
+
+static void flash_erase(uint32_t a, uint32_t bytes)
+{
+    if (!N.fl.wel || !N.fl.mem) return;
+    a &= ~(bytes - 1) & (SN_FLASH_BYTES - 1);
+    memset(N.fl.mem + a, 0xff, bytes);
+    N.fl.wel = false;
+}
+
+static uint8_t flash_exchange(uint8_t v)
+{
+    if (!SN_FLASH_BYTES) return 0xff;
+    if (!N.fl.mem) {
+        N.fl.mem = (uint8_t *)malloc(SN_FLASH_BYTES);
+        if (!N.fl.mem) return 0xff;
+        memset(N.fl.mem, 0xff, SN_FLASH_BYTES);
+    }
+    const int n = N.fl.n++;
+    if (n == 0) {
+        N.fl.cmd = v;
+        N.fl.addr = 0;
+        if (v == 0x06) N.fl.wel = true;
+        else if (v == 0x04) N.fl.wel = false;
+        else if (v == 0xc7 || v == 0x60) flash_erase(0, SN_FLASH_BYTES);
+        return 0xff;
+    }
+    switch (N.fl.cmd) {
+    case 0x05: return N.fl.wel ? 0x02 : 0x00;                      // status: never busy
+    case 0x35: case 0x15: return 0x00;
+    case 0x9f: return n == 1 ? 0xef : n == 2 ? 0x40 : 0x18;         // Winbond W25Q128
+    case 0xab: return n >= 4 ? 0x17 : 0xff;
+    case 0x90: return n < 4 ? 0xff : ((n & 1) ? 0x17 : 0xef);
+    case 0x03: case 0x0b: case 0x02: case 0x20: case 0x52: case 0xd8: {
+        if (n <= 3) {
+            N.fl.addr = (N.fl.addr << 8 | v) & (SN_FLASH_BYTES - 1);
+            if (n == 3) {
+                if (N.fl.cmd == 0x20) flash_erase(N.fl.addr, 0x1000);
+                else if (N.fl.cmd == 0x52) flash_erase(N.fl.addr, 0x8000);
+                else if (N.fl.cmd == 0xd8) flash_erase(N.fl.addr, 0x10000);
+            }
+            return 0xff;
+        }
+        if (N.fl.cmd == 0x0b && n == 4) return 0xff;               // (the dummy byte)
+        if (N.fl.cmd == 0x02) {
+            if (N.fl.wel) N.fl.mem[N.fl.addr] &= v;
+            N.fl.addr = (N.fl.addr & ~0xffu) | ((N.fl.addr + 1) & 0xffu);   // within the page
+            return 0xff;
+        }
+        if (N.fl.cmd == 0x03 || N.fl.cmd == 0x0b) {
+            const uint8_t r = N.fl.mem[N.fl.addr];
+            N.fl.addr = (N.fl.addr + 1) & (SN_FLASH_BYTES - 1);
+            return r;
+        }
+        return 0xff;
+    }
+    default: return 0xff;
+    }
+}
+
+static uint8_t spi_exchange(uint8_t v)
+{
+    if (N.fl.sel) return flash_exchange(v);
+    return sdspi_exchange(&N.sd, v);
+}
+
 static void port_e7_w(uint8_t data)
 {
     const bool swap = N.nr_0a & 0x20;
@@ -572,6 +676,7 @@ static void port_e7_w(uint8_t data)
     else if (data == 0x7f && (N.nr_03_config_mode || (N.nr_02_reset_type & 4))) N.port_e7 = 0x7f;
     else N.port_e7 = 0xff;
     sdspi_select(&N.sd, !(N.port_e7 & 1));     // SD card 0 (the only one fitted)
+    if ((N.port_e7 == 0x7f) != N.fl.sel) flash_select(N.port_e7 == 0x7f);
 }
 
 static void turbosound_address_w(uint8_t data)
@@ -829,7 +934,7 @@ static uint8_t io_in(void *user, uint16_t port)
     case 0x0b: return zxn_dma_read(&N.dma);
     case 0xeb: {
         const uint8_t v = N.spi_miso;
-        N.spi_miso = port_en(11) ? sdspi_exchange(&N.sd, 0xff) : 0xff;
+        N.spi_miso = port_en(11) ? spi_exchange(0xff) : 0xff;
         return v;
     }
     case 0xe3: return port_en(8) ? (uint8_t)(N.port_e3 & ~0x30) : 0x00;
@@ -880,7 +985,7 @@ static void io_out(void *user, uint16_t port, uint8_t v)
     switch (lo) {
     case 0x6b: zxn_dma_write(&N.dma, v, false); return;
     case 0x0b: zxn_dma_write(&N.dma, v, true); return;
-    case 0xeb: N.spi_miso = port_en(11) ? sdspi_exchange(&N.sd, v) : 0xff; return;
+    case 0xeb: N.spi_miso = port_en(11) ? spi_exchange(v) : 0xff; return;
     case 0xe3:
         if (port_en(8)) port_e3_w((uint8_t)((N.port_e3 & 0x40) | v));
         return;
@@ -1235,6 +1340,13 @@ static void reg_w(uint8_t reg, uint8_t v)
     case 0x10:
         if (N.nr_03_config_mode && !(v & 0x10) && (v & 0x0f) != 0x0f) N.nr_10_coreid = (uint8_t)(v & 0x0f);
         if (v & 0x80) {                 // flash boot: restart the FPGA (a hard reset)
+#if SN_QLCORE
+            if (flash_core_is_ql(N.nr_10_coreid)) {    // the QL core: the machine becomes a QL
+                const char *why = snql_start(&N.sd.f);
+                if (!why) break;
+                fprintf(stderr, "specnext: %s\n", why);
+            }
+#endif
             N.hard_reset_pending = true;
             machine_reset();
             cpu_reset();
@@ -1846,6 +1958,9 @@ static void machine_reset(void)
 
 void specnext_hard_reset(void)
 {
+#if SN_QLCORE
+    snql_stop();                        // (the QL core: back to the Next)
+#endif
     N.hard_reset_pending = true;
     machine_reset();
     cpu_reset();
@@ -2342,12 +2457,18 @@ static void render_line(int out_row)
 
 void specnext_render_row(int y, uint32_t *out)
 {
+#if SN_QLCORE
+    if (snql_active()) { snql_render_row(y, out, SN_W); return; }
+#endif
     const uint16_t *src = &N.fb[(size_t)y * SN_W];
     for (int x = 0; x < SN_W; x++) out[x] = N.rgb_lut[src[x] & 0x1ff];
 }
 
 void specnext_render_row565(int y, uint16_t *out)
 {
+#if SN_QLCORE
+    if (snql_active()) { snql_render_row565(y, out, SN_W); return; }
+#endif
     const uint16_t *src = &N.fb[(size_t)y * SN_W];
     for (int x = 0; x < SN_W; x++) out[x] = N.rgb565_lut[src[x] & 0x1ff];
 }
@@ -2463,6 +2584,9 @@ void specnext_set_turbo(bool on) { N.turbo = on; }
 
 int specnext_run_frame(const int16_t **audio)
 {
+#if SN_QLCORE
+    if (snql_active()) return snql_run_frame(N.held, audio, SN_AUDIO_RATE);
+#endif
     apply_inputs();
     N.naudio = 0;
     N.frame_done = false;

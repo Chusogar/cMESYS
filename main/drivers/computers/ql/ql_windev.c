@@ -624,3 +624,14 @@ void ql_windev_install(void)
 {
     ql_set_extension(ql_windev_rom, sizeof ql_windev_rom, host_call);
 }
+
+// The same, with the procedures of the Next's QL core that do nothing here
+// (FCOFF, FCON: the BOOT of its card): the header's word 4 points to them
+void ql_windev_install_next(void)
+{
+    static uint8_t rom[sizeof ql_windev_rom];
+    memcpy(rom, ql_windev_rom, sizeof rom);
+    rom[4] = rom[sizeof rom - 2];
+    rom[5] = rom[sizeof rom - 1];
+    ql_set_extension(rom, sizeof rom, host_call);
+}

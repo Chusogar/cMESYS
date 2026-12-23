@@ -166,7 +166,11 @@ else ifneq ($(filter $(GAME),cpc6128 c64 lynx msx1 msx2 amiga atarist $(A2_GAMES
            $(M)/machine/blkfile.c
   else ifeq ($(GAME),specnext)
     SRC := $(D)/specnext_sdl.c $(D)/specnext_core.c $(D)/rom_data.c $(M)/cpu/z80dsp/z80dsp.c $(M)/sound/ay8910.c \
-           $(M)/machine/sdcard_spi.c $(M)/machine/zxn_dma.c $(M)/machine/blkfile.c
+           $(M)/machine/sdcard_spi.c $(M)/machine/zxn_dma.c $(M)/machine/blkfile.c \
+           $(D)/specnext_qlcore.c $(M)/drivers/computers/ql/ql_core.c \
+           $(M)/drivers/computers/ql/ql_windev.c $(M68K) $(M)/cpu/mcs48/mcs48.c $(M)/machine/zx8302.c \
+           $(M)/machine/ql_mdv.c $(M)/video/zx8301.c
+    CFLAGS += -DSN_QLCORE=1 -I$(M)/drivers/computers/ql
   else ifneq ($(filter $(GAME),$(EXELV_GAMES)),)
     SRC := $(D)/exelv_sdl.c $(D)/exelv_core.c $(D)/exelv_tape.c $(D)/rom_data_$(GAME).c $(M)/cpu/tms7000/tms7000.c \
            $(M)/video/tms3556.c $(M)/sound/tms5220.c $(M)/drivers/consoles/common/cons_util.c
