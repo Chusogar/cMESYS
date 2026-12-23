@@ -316,7 +316,13 @@ vuelve a tocar sobre el título y baja). Un ratón USB o Bluetooth también vale
         start="<p>Sin tarjeta, la ROM de arranque no tiene qué cargar: mete la imagen de la tarjeta SD en "
               "<b>Tarjeta SD</b> (se recuerda para la próxima vez). La primera vez con una tarjeta nueva, el "
               "firmware pregunta el modo de vídeo: <b>ENTER</b> y luego <b>Y</b>. NextZXOS empieza con una "
-              "pantalla de bienvenida: <b>ESPACIO</b> va al menú.</p>",
+              "pantalla de bienvenida: <b>ESPACIO</b> va al menú.</p>"
+              "<p><b>Núcleo QL.</b> La flash del Next está emulada: manteniendo <b>C</b> al encender, el menú de "
+              "núcleos extra graba y arranca el del Sinclair QL (<code>machines/ql</code> de la tarjeta). Entonces "
+              "el Next pasa a ser un QL de 896 KB con la ROM Minerva de la tarjeta y su <code>QXL.WIN</code> como "
+              "<code>win1_</code>, del que arranca. Necesita el programa del IPC del QL, <code>ipc8049.ic24</code> "
+              "(o el zip <code>ql.zip</code>), en la carpeta de ROMs. Apagar y encender vuelve al Next; la flash "
+              "no se guarda al salir.</p>",
         kbcredit="Teclado en pantalla: una foto del teclado del ZX Spectrum Next (tools/gen_specnext_vkb.py).",
         credits="núcleo Next migrado de dsp-cpp (del emulador DSP, a partir del de MAME: Andrei I. Holub), Z80 "
                 "de dsp-cpp; la ROM de arranque, NextZXOS y el firmware son del proyecto ZX Spectrum Next"),
