@@ -24,9 +24,12 @@ MACHINES = {
         media=("Microdrive", "Cargar un cartucho <code>.mdv</code> (formato QLAY, 174930 bytes) en MDV1 y "
                "arrancarlo (reset + F1), insertarlo en MDV1 / MDV2 sin reiniciar, el cartucho incluido en la "
                "app, o expulsarlos. Un disco duro <code>.win</code> (QXL.WIN de QPC2, SMSQmulator, sQLux, "
-               "Q-emuLator o QL-SD) es <code>win1_</code> y arranca su BOOT (MDV1 queda vacío). El QL tiene "
-               "la ampliación de 512 KB (640 KB)."),
-        reset="Reset en frío, o reset y arranque del cartucho de MDV1.",
+               "Q-emuLator o QL-SD) es <code>win1_</code> y arranca su BOOT (MDV1 queda vacío). Un disquete "
+               "<code>.img</code> (QL5A de 720 KB o QL5B de 1,44 MB) va a <code>flp1_</code> o <code>flp2_</code>: "
+               "el primero de FLP1 arranca su BOOT y los siguientes cambian el disco sin reiniciar (para juegos "
+               "de varios discos, como The Secret of Monkey Island). El QL tiene 896 KB (una ampliación de "
+               "768 KB, como la Trump Card)."),
+        reset="Reset en frío, o reset y arranque del cartucho de MDV1 o del disquete de FLP1.",
         settings="ROM del sistema (JS, JM, Minerva o una de 48 KB elegida por ti)",
         keys=("Teclas QL", "F1–F5, ESC, CTRL+ESPACIO (Break), CTRL+C, CTRL+F5…"),
         keyboard="la foto del teclado del QL (sin los microdrives)",

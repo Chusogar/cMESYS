@@ -14,8 +14,9 @@
 //     LEFT  | UP    | DOWN  | RIGHT
 //     ESC   | SPACE | ENTER | F3
 // MDV short tap (or BOOT): mount / unmount the current cartridge in mdv1.
-// MDV long-press: cartridge menu (microSD .mdv / .win list, firmware, eject);
-// a .win is win1_ (ql_windev.h), read from the card. The VGA32 (PSRAM): 640 KB.
+// MDV long-press: cartridge menu (microSD .mdv / .win / .img list, firmware,
+// eject); a .win is win1_ and an .img flp1_ (ql_windev.h), read from the
+// card. The VGA32 (PSRAM): 896 KB.
 // The red LED shows the microdrive motor. Nunchuk: stick = cursor keys,
 // Z = ENTER, C = SPACE, C+Z = ESC. Serial (115200): type on the QL keyboard.
 #include <stdio.h>
@@ -113,7 +114,7 @@ static void run_cart_menu(void)
     static ql_sd_entry files[QL_SD_MAX_FILES];      // (2.5 KB: not on the 4 KB task stack)
     int nfiles = 0;
     bool sd_ok = ql_sd_mount();
-    static const char *const kExts[] = { ".mdv", ".win", NULL };
+    static const char *const kExts[] = { ".mdv", ".win", ".img", NULL };
     if (sd_ok) nfiles = ql_sd_list_ext(files, QL_SD_MAX_FILES, kExts);
     // items: [0..nfiles) SD files, then firmware, eject, close
     int n = nfiles + 3;
@@ -130,8 +131,8 @@ static void run_cart_menu(void)
             snprintf(e, sizeof e, "No SD card (FAT32): %.36s", ql_sd_error());
             draw_text_c(160, 28, e, 1, C_RED, C_BLACK);
         }
-        else if (!nfiles) draw_text_c(160, 28, "No .mdv / .win in SD root /mdv", 1, C_GREY, C_BLACK);
-        else draw_text_c(160, 28, "SD: tap a .mdv / .win to boot", 1, C_GREY, C_BLACK);
+        else if (!nfiles) draw_text_c(160, 28, "No .mdv / .win / .img in SD /mdv", 1, C_GREY, C_BLACK);
+        else draw_text_c(160, 28, "SD: tap a .mdv / .win / .img", 1, C_GREY, C_BLACK);
 
         if (sel < scroll) scroll = sel;
         if (sel >= scroll + visible) scroll = sel - visible + 1;
@@ -177,6 +178,20 @@ static void run_cart_menu(void)
                 } else {
                     if (f) ql_sd_file_close(f);
                     show_toast("Not a QXL.WIN");
+                    continue;
+                }
+            } else if (sel < nfiles && nl > 4 && strcasecmp(nm + nl - 4, ".img") == 0) {
+                // a floppy disk: flp1_ (booted, or a disk change), read from the card
+                static ql_sd_file *flpf;
+                size_t size = 0;
+                ql_sd_file *f = ql_sd_file_open(nm, &size);
+                if (f && ql_cart_host_load_flp(win_read, f, (uint32_t)size, nm)) {
+                    if (flpf) ql_sd_file_close(flpf);
+                    flpf = f;
+                    show_toast(nm);
+                } else {
+                    if (f) ql_sd_file_close(f);
+                    show_toast("Not a QL floppy disk");
                     continue;
                 }
             } else if (sel < nfiles) {
@@ -525,11 +540,11 @@ void app_main(void)
     if (!ql_rom_load()) cyd_rom_error();
     ql_init(ql_rom, ql_ipc_rom, ram, 0);
 #if CONFIG_SPIRAM
-    // the TTGO VGA32's PSRAM: the 512 KB expansion (a 640 KB QL)
-    uint8_t *xram = (uint8_t *)heap_caps_calloc(1, QL_RAM_EXPANSION, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (xram) ql_set_ram_expansion(xram);
+    // the TTGO VGA32's PSRAM: a 768 KB expansion (an 896 KB QL)
+    uint8_t *xram = (uint8_t *)heap_caps_calloc(1, QL_XRAM_896K, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (xram) ql_set_ram_expansion(xram, QL_XRAM_896K);
 #endif
-    ql_windev_install();                          // win1_: a QXL.WIN from the card
+    ql_windev_install();                          // win1_ / flp1_: from the card
     ql_view_init(rgb565);
 
 #if !defined(CYD_HEADLESS_TEST) || defined(CYD_QEMU_FULL)

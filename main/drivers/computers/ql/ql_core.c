@@ -28,7 +28,9 @@
 typedef struct {
     const uint8_t *rom, *ipc_rom;
     uint8_t *ram[QL_RAM_BLOCKS];
-    uint8_t *xram;                      // the 512 KB expansion at $40000 (NULL: a 128 KB QL)
+    uint8_t *xram;                      // the expansion RAM at $40000 (NULL: a 128 KB QL)
+    uint32_t xend;                      // its end ($C0000: 512 KB, $100000: 768 KB)
+    uint32_t amask;                     // the address bus: 20 bits
     const uint8_t *ext_rom;             // the plug-in ROM at $C000 (NULL: none)
     uint32_t ext_size;
     void (*ext_call)(int fn);           // a byte written to QL_EXT_CALL: the plug-in's host call
@@ -250,23 +252,23 @@ static void io_write(uint32_t a, uint8_t v)
 
 unsigned int QL_HOT cpu_read_byte(unsigned int a)
 {
-    a &= 0xfffff;
+    a &= q.amask;
     if (a >= 0x20000 && a < 0x40000) return *ram_ptr(a);
     if (a < QL_ROM_BYTES) return q.rom[a];
     if (a < 0x10000) return a - QL_ROM_BYTES < q.ext_size ? q.ext_rom[a - QL_ROM_BYTES] : 0;
-    if (a >= 0x40000) return a < 0xc0000 && q.xram ? q.xram[a - 0x40000] : 0;
+    if (a >= 0x40000) return a < q.xend && q.xram ? q.xram[a - 0x40000] : 0;
     return io_read(a);
 }
 
 unsigned int QL_HOT cpu_read_word(unsigned int a)
 {
-    a &= 0xfffff;
+    a &= q.amask;
     if (a >= 0x20000 && a < 0x40000) {
         const uint8_t *p = ram_ptr(a);
         return ((unsigned)p[0] << 8) | p[1];
     }
     if (a < QL_ROM_BYTES - 1) return ((unsigned)q.rom[a] << 8) | q.rom[a + 1];
-    if (a >= 0x40000 && a < 0xc0000 - 1 && q.xram) {
+    if (a >= 0x40000 && a < q.xend - 1 && q.xram) {
         const uint8_t *p = q.xram + (a - 0x40000);
         return ((unsigned)p[0] << 8) | p[1];
     }
@@ -283,14 +285,14 @@ unsigned int cpu_read_long_dasm(unsigned int a) { return cpu_read_long(a); }
 
 void QL_HOT cpu_write_byte(unsigned int a, unsigned int v)
 {
-    a &= 0xfffff;
+    a &= q.amask;
     if (a >= 0x20000 && a < 0x40000) {
         *ram_ptr(a) = (uint8_t)v;
         mark_dirty(a);
         return;
     }
     if (a >= 0x40000) {
-        if (a < 0xc0000 && q.xram) q.xram[a - 0x40000] = (uint8_t)v;
+        if (a < q.xend && q.xram) q.xram[a - 0x40000] = (uint8_t)v;
         return;
     }
     if (a >= 0x18000 && a < 0x20000) io_write(a, (uint8_t)v);
@@ -299,7 +301,7 @@ void QL_HOT cpu_write_byte(unsigned int a, unsigned int v)
 
 void QL_HOT cpu_write_word(unsigned int a, unsigned int v)
 {
-    a &= 0xfffff;
+    a &= q.amask;
     if (a >= 0x20000 && a < 0x40000 - 1) {
         uint8_t *p = ram_ptr(a);         // even address: same block
         p[0] = (uint8_t)(v >> 8);
@@ -307,7 +309,7 @@ void QL_HOT cpu_write_word(unsigned int a, unsigned int v)
         mark_dirty(a);
         return;
     }
-    if (a >= 0x40000 && a < 0xc0000 - 1 && q.xram) {
+    if (a >= 0x40000 && a < q.xend - 1 && q.xram) {
         uint8_t *p = q.xram + (a - 0x40000);
         p[0] = (uint8_t)(v >> 8);
         p[1] = (uint8_t)v;
@@ -335,6 +337,8 @@ void QL_HOT cpu_write_long_pd(unsigned int a, unsigned int v)
 void ql_init(const uint8_t *rom, const uint8_t *ipc, uint8_t *const ram[QL_RAM_BLOCKS], uint32_t unix_time)
 {
     memset(&q, 0, sizeof q);
+    q.xend = 0x40000;
+    q.amask = 0xfffff;
     q.rom = rom;
     q.ipc_rom = ipc;
     for (int i = 0; i < QL_RAM_BLOCKS; i++) q.ram[i] = ram[i];
@@ -363,7 +367,12 @@ void ql_init(const uint8_t *rom, const uint8_t *ipc, uint8_t *const ram[QL_RAM_B
     ql_reset();
 }
 
-void ql_set_ram_expansion(uint8_t *ram512k) { q.xram = ram512k; }
+void ql_set_ram_expansion(uint8_t *ram, uint32_t bytes)
+{
+    if (bytes > QL_XRAM_MAX) bytes = QL_XRAM_MAX;
+    q.xram = bytes ? ram : NULL;
+    q.xend = 0x40000 + (q.xram ? bytes : 0);
+}
 void ql_boot_opened(void) { q.boot_started = true; }
 
 void ql_set_extension(const uint8_t *rom, uint32_t size, void (*call)(int fn))

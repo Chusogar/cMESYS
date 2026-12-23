@@ -65,7 +65,7 @@ public final class MachineActivity extends Activity implements KeyboardView.List
     private boolean keyboardShown;
     private String startedWith = "";            // the model / ROM the machine was started with
     private int model;
-    private final String[] slotName = new String[4];
+    private final String[] slotName = new String[6];
     private int[] padActions;
     private boolean menuPausedIt;
     private Trackpad trackpad;

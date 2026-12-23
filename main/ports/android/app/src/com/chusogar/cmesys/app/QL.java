@@ -9,9 +9,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** The Sinclair QL: its system ROM (JS, JM, Minerva or one of the phone's
- *  files), 640 KB of RAM, the microdrive cartridges (QLAY .mdv) and a
- *  QXL.WIN hard disk as win1_ (.win, booted). Key codes: the IPC's
- *  matrix row * 8 + bit (ql_core.h). */
+ *  files), 896 KB of RAM, the microdrive cartridges (QLAY .mdv), a QXL.WIN
+ *  hard disk as win1_ (.win, booted) and floppy disk images as flp1_ /
+ *  flp2_ (.img: the first in FLP1 boots, the next ones change the disk).
+ *  Key codes: the IPC's matrix row * 8 + bit (ql_core.h). Media slots: 0
+ *  MDV1 and boot, 1 MDV1, 2 MDV2, 3 FLP1, 4 FLP2. */
 final class QL extends Machine {
     static int k(int row, int bit) { return (row << 3) | bit; }
 
@@ -96,11 +98,13 @@ final class QL extends Machine {
 
     @Override int nameSlot(int slot) { return slot == 0 ? 1 : slot; }
 
+    static final int FLP1 = 3, FLP2 = 4;
+
     @Override int leds() { return 2; }
 
-    @Override String mediaLabel() { return "Microdrive"; }
+    @Override String mediaLabel() { return "Microdrive / disquete"; }
 
-    @Override String mediaExtensions() { return ".mdv .win"; }
+    @Override String mediaExtensions() { return ".mdv .win .img"; }
 
     @Override
     void mediaMenu(final MachineActivity a, List<SoftMenu.Item> items, int status) {
@@ -113,10 +117,19 @@ final class QL extends Machine {
             items.add(a.item(com.chusogar.cmesys.app.R.drawable.ic_firmware, "Cartucho incluido: " + name,
                     a.loadAssetAction("cartridge.mdv", name + ".mdv", 0)));
         }
+        String f1 = a.slotName(FLP1);
+        items.add(a.item(com.chusogar.cmesys.app.R.drawable.ic_mdv,
+                f1 == null ? "Disquete en FLP1 y arrancar (.img)…" : "Cambiar el disquete de FLP1…", a.pickAction(FLP1)));
+        items.add(a.item(com.chusogar.cmesys.app.R.drawable.ic_mdv, "Disquete en FLP2…", a.pickAction(FLP2)));
         for (int d = 1; d <= 2; d++) {
             String n = a.slotName(d);
             items.add(a.item(com.chusogar.cmesys.app.R.drawable.ic_eject, "Expulsar MDV" + d + "  (" + (n != null ? n : "vacío") + ")",
                     n == null ? null : a.ejectAction(d, "MDV" + d + " vacío")));
+        }
+        for (int d = 1; d <= 2; d++) {
+            String n = a.slotName(FLP1 + d - 1);
+            items.add(a.item(com.chusogar.cmesys.app.R.drawable.ic_eject, "Expulsar FLP" + d + "  (" + (n != null ? n : "vacío") + ")",
+                    n == null ? null : a.ejectAction(FLP1 + d - 1, "FLP" + d + " vacío")));
         }
     }
 
@@ -125,6 +138,8 @@ final class QL extends Machine {
         items.add(a.item(com.chusogar.cmesys.app.R.drawable.ic_reset, "Reset en frío", a.resetAction()));
         items.add(a.item(com.chusogar.cmesys.app.R.drawable.ic_mdv1, "Reset y arrancar MDV1 (F1)",
                 a.slotName(1) == null ? null : a.commandAction(Core.CMD_AUTOBOOT, null, true)));
+        items.add(a.item(com.chusogar.cmesys.app.R.drawable.ic_mdv, "Reset y arrancar FLP1 (F1)",
+                a.slotName(1) != null || a.slotName(FLP1) == null ? null : a.commandAction(Core.CMD_AUTOBOOT, null, true)));
     }
 
     @Override String keysLabel() { return "Teclas QL"; }

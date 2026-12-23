@@ -3,7 +3,9 @@
 // the IPC's 2 KB 8749 program. Media: QLAY .mdv cartridges: slot 0 = MDV1
 // and boot it (F1 at the start-up prompt), 1 = MDV1, 2 = MDV2. A QXL.WIN
 // hard disk (any slot): win1_ (ql_windev.h), booted from its BOOT with MDV1
-// emptied. The QL has the 512 KB expansion (640 KB).
+// emptied. A QL floppy disk image (.img, QL5A / QL5B): slot 3 (or 0, 1) =
+// FLP1, 4 (or 2) = FLP2; the first one in FLP1 boots (MDV1 emptied), the
+// next ones are disk changes. The QL has 896 KB (a 768 KB expansion).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +20,8 @@
 static uint8_t *rom, *ipc;                 // kept: the core reads them in place
 static uint8_t *ram[QL_RAM_BLOCKS];
 static uint8_t *cart[2];                   // cartridge images (mdv1, mdv2)
-static uint8_t *xram;                      // the 512 KB expansion
+static uint8_t *xram;                      // the 768 KB expansion
+static uint8_t *flp[2];                    // the floppy disks in flp1_, flp2_ (read by the device)
 static uint8_t *win;                       // the QXL.WIN of win1_ (read by the WIN device)
 static uint32_t palette[8];
 static uint8_t held[MC_KEYS];
@@ -51,8 +54,8 @@ bool mc_init(int model, uint8_t **roms, const int *lens, int n, int64_t unix_tim
     rom = roms[0];
     ipc = roms[1];
     ql_init(rom, ipc, ram, (uint32_t)unix_time);
-    if (!xram) xram = (uint8_t *)calloc(1, QL_RAM_EXPANSION);
-    ql_set_ram_expansion(xram);
+    if (!xram) xram = (uint8_t *)calloc(1, QL_XRAM_896K);
+    ql_set_ram_expansion(xram, xram ? QL_XRAM_896K : 0);
     ql_windev_install();
     free(old_rom);
     free(old_ipc);
@@ -118,12 +121,45 @@ static const char *load_win(FILE *f)
     return NULL;
 }
 
+// A floppy disk image in drive 1 / 2; the first in FLP1 boots (MDV1 emptied)
+static const char *load_flp(FILE *f, int drive)
+{
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    rewind(f);
+    if (len <= 0 || len > 4L * 1024 * 1024) { fclose(f); return "not a QL floppy disk image"; }
+    uint8_t *d = (uint8_t *)malloc((size_t)len);
+    size_t n = d ? fread(d, 1, (size_t)len, f) : 0;
+    fclose(f);
+    if (!d) return "out of memory";
+    if (n != (size_t)len) { free(d); return "cannot read the file"; }
+    const bool boot = drive == 1 && !flp[0];
+    const char *why = NULL;
+    if (!ql_flp_mount_mem(drive, d, (uint32_t)n, &why)) {
+        free(d);
+        return why ? why : "cannot read the floppy disk";
+    }
+    free(flp[drive - 1]);
+    flp[drive - 1] = d;
+    if (boot) {
+        ql_cart_insert(0, NULL);
+        free(cart[0]);
+        cart[0] = NULL;
+        ql_reset();
+        ql_autoboot();
+    }
+    return NULL;
+}
+
 const char *mc_load(const char *path, int slot)
 {
     FILE *f = fopen(path, "rb");
     if (!f) return "cannot open the file";
     uint8_t head[4] = { 0 };
-    if (fread(head, 1, 4, f) == 4 && memcmp(head, "QLWA", 4) == 0) return load_win(f);
+    const bool got = fread(head, 1, 4, f) == 4;
+    if (got && ql_windev_is(head, 4)) return load_win(f);
+    if (got && ql_flp_is(head, 4)) return load_flp(f, slot == 2 || slot == 4 ? 2 : 1);
+    if (slot >= 3) { fclose(f); return "not a QL floppy disk image (.img)"; }
     rewind(f);
     uint8_t *img = (uint8_t *)malloc(QL_MDV_IMAGE_BYTES + 1);
     size_t n = img ? fread(img, 1, QL_MDV_IMAGE_BYTES + 1, f) : 0;
@@ -148,6 +184,12 @@ const char *mc_load(const char *path, int slot)
 
 void mc_eject(int slot)
 {
+    if (slot >= 3) {                       // a floppy disk
+        ql_flp_unmount(slot - 2);
+        free(flp[slot - 3]);
+        flp[slot - 3] = NULL;
+        return;
+    }
     int d = slot == 2 ? 1 : 0;
     ql_cart_insert(d, NULL);
     free(cart[d]);

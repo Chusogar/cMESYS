@@ -5,8 +5,8 @@
 // A USB keyboard is the QL's (Alt = ALT, Backspace = CTRL+LEFT, Delete =
 // CTRL+RIGHT, ` = pound). Not QL keys:
 //   F1   mount / unmount the current cartridge in mdv1
-//   F9   cartridge menu (microSD .mdv / .win list / firmware / eject); a .win
-//        is win1_ (ql_windev.h), read from the card as it is used
+//   F9   cartridge menu (microSD .mdv / .win / .img list / firmware / eject);
+//        a .win is win1_ and an .img flp1_ (ql_windev.h), read from the card
 //   F6   the QL's F1 (F2-F5 are the QL's)     F11  view     F12  reset
 //
 #include <stdio.h>
@@ -71,7 +71,7 @@ static void cart_menu(void)
     int nfiles = 0;
     ql_keys_clear();
     bool sd_ok = ql_sd_mount();
-    static const char *const kExts[] = { ".mdv", ".win", NULL };
+    static const char *const kExts[] = { ".mdv", ".win", ".img", NULL };
     if (sd_ok) nfiles = ql_sd_list_ext(files, QL_SD_MAX_FILES, kExts);
     for (int i = 0; i < nfiles; i++) items[i] = files[i].name;
     snprintf(fw, sizeof fw, "FIRMWARE: %s", ql_mdv_image ? ql_mdv_name : "(NONE)");
@@ -113,6 +113,19 @@ static void cart_menu(void)
                     } else {
                         if (f) ql_sd_file_close(f);
                         pico_osd_text(PICO_OSD_ROWS - 1, "ERROR: NOT A QXL.WIN OR SD ERROR", true);
+                        continue;
+                    }
+                } else if (nl > 4 && strcasecmp(files[sel].name + nl - 4, ".img") == 0) {
+                    static ql_sd_file *flpf;                 // flp1_: read from the card
+                    size_t size = 0;
+                    ql_sd_file *f = ql_sd_file_open(files[sel].name, &size);
+                    if (f && ql_cart_host_load_flp(win_read, f, (uint32_t)size, files[sel].name)) {
+                        if (flpf) ql_sd_file_close(flpf);
+                        flpf = f;
+                        printf("flp1: %s\n", files[sel].name);
+                    } else {
+                        if (f) ql_sd_file_close(f);
+                        pico_osd_text(PICO_OSD_ROWS - 1, "ERROR: NOT A QL FLOPPY OR SD ERROR", true);
                         continue;
                     }
                 } else if (sel < nfiles) {
@@ -186,7 +199,7 @@ int main(void)
     for (int i = 0; i < QL_RAM_BLOCKS; i++) blocks[i] = ram[i];
     if (!ql_rom_load()) pico_port_rom_error();
     ql_init(ql_rom, ql_ipc_rom, blocks, 0);
-    ql_windev_install();                                   // win1_: a QXL.WIN from the card
+    ql_windev_install();                                   // win1_ / flp1_: from the card
     ql_view_init(rgb);
     pico_port_cfg cfg = { "Sinclair QL", render, NULL, QL_AUDIO_RATE, QL_FPS, true };
     pico_port_open(&cfg);
