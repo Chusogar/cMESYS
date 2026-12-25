@@ -549,6 +549,19 @@ idf.py -B build/s3kit-ql -DBOARD=s3kit -DGAME=ql build
 
 Todas compilan. En QEMU (ESP32-S3), el QL del kit da las mismas huellas de imagen que el del CYD. Falta probarlo en la placa: la pantalla, el táctil, el USB y el I2S no se pueden emular.
 
+### Galagino (ESP32 + ILI9341 + botones)
+
+El montaje en protoboard de [Galagino](https://github.com/harbaum/galagino), sin cambiar ningún cable: ESP32 DevKit clásico (4 MB de flash, sin PSRAM), TFT de 2,8" ILI9341 sin táctil (o ST7789 con `LCD=st7789`), sonido por el DAC en GPIO25 y 7 pulsadores (START 22, COIN 21, izquierda 33, derecha 14, abajo 15, arriba 4, FIRE 12). Se le puede añadir un lector microSD en el bus de la pantalla (CS 17, MISO 19). Las conexiones y los controles están en [`main/ports/esp32-galagino/README.md`](main/ports/esp32-galagino/README.md).
+
+Usa el puerto del CYD sin táctil. Los botones hacen de Nunchuk (cruceta, FIRE = Z, START = C) y COIN hace de BOOT. En el Spectrum, el joystick puede ser Cursor, Kempston, Sinclair o QAOP; COIN abre el teclado en pantalla con un toque y el menú de la microSD manteniéndolo.
+
+```sh
+./build_galagino.sh                # dist/spectrum48_galagino_full.bin (en 0x0) y _app_0x10000.bin
+idf.py -B build/galagino-zx48 -DBOARD=galagino -DGAME=spectrum48 build
+```
+
+Compila, y en QEMU el Spectrum da las mismas huellas de imagen y sonido que el del CYD. Falta probarlo en el montaje real.
+
 ### RP2040-PiZero
 
 [Waveshare RP2040-PiZero](https://www.waveshare.com/wiki/RP2040-PiZero): RP2040 a 252 MHz, 264 KB de RAM, 16 MB de flash, HDMI.

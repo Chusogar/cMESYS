@@ -22,6 +22,9 @@
 #include "nvs.h"
 #include "cyd.h"
 #include "font5x7.h"
+#ifdef CYD_NO_TOUCH
+#include "nunchuk.h"                // (the buttons: galagino_input.c)
+#endif
 #include "../../rom/romfs.h"
 #include "../../rom/romimg.h"
 #include "../../drivers/computers/ql/ql_sd.h"
@@ -31,6 +34,8 @@ static const char *TAG = "cyd";
 #ifdef CMESYS_S3KIT
 #include "kit_input.h"
 #define BOARD_NAME "CMESYS ESP32-S3 KIT"
+#elif defined(CMESYS_GALAGINO)
+#define BOARD_NAME "GALAGINO ESP32 ILI9341"
 #else
 #define BOARD_NAME "ESP32 CYD ST7789"
 #endif
@@ -116,7 +121,13 @@ void lcd_init(void)
         .quadwp_io_num = -1, .quadhd_io_num = -1,
         .max_transfer_sz = 320 * BAND * 2 + 16,
     };
+#ifdef CMESYS_GALAGINO
+    // (the microSD module shares the bus: it may have started it first, for the ROMs)
+    esp_err_t be = spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO);
+    if (be != ESP_ERR_INVALID_STATE) ESP_ERROR_CHECK(be);
+#else
     ESP_ERROR_CHECK(spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO));
+#endif
     lcd_done = xSemaphoreCreateCounting(2, 2);
     esp_lcd_panel_io_spi_config_t io = {
         .dc_gpio_num = PIN_LCD_DC, .cs_gpio_num = PIN_LCD_CS,
@@ -256,6 +267,11 @@ void draw_button(int x, int y, int w, int h, const char *label, int sc, uint16_t
 // ----------------------------------------------------------------------------
 // XPT2046 touch (bit-banged)
 // ----------------------------------------------------------------------------
+#ifdef CYD_NO_TOUCH
+// No touch panel (the Galagino build): nothing to read
+void xpt_init(void) {}
+bool xpt_read_raw(int *ra, int *rb) { (void)ra, (void)rb; return false; }
+#else
 void xpt_init(void)
 {
     gpio_config_t o = { .pin_bit_mask = (1ULL << PIN_T_CLK) | (1ULL << PIN_T_MOSI) | (1ULL << PIN_T_CS),
@@ -311,6 +327,7 @@ bool xpt_read_raw(int *ra, int *rb)
     if (down) { *ra = sa; *rb = sb; }
     return down;
 }
+#endif
 
 // Physical portrait coordinates (as with MADCTL = 0)
 static bool touch_phys(int *px, int *py)
@@ -530,7 +547,11 @@ static void menu_item(int i)
     case 1: snprintf(t, sizeof t, "COLOR ORDER: %s", cyd_cfg.bgr ? "BGR" : "RGB"); break;
     case 2: snprintf(t, sizeof t, "ROTATE 180: %s", cyd_cfg.rot180 ? "ON" : "OFF"); break;
     case 3: snprintf(t, sizeof t, "VOLUME: %d", cyd_cfg.volume); break;
+#ifdef CYD_NO_TOUCH
+    case 4: snprintf(t, sizeof t, "(NO TOUCH PANEL)"); bg = C_BLACK; break;
+#else
     case 4: snprintf(t, sizeof t, "CALIBRATE TOUCH"); break;
+#endif
     default: snprintf(t, sizeof t, "PLAY"); bg = rgb565(0, 90, 160); break;
     }
     int h = (i == MENU_N - 1) ? 38 : 32;
@@ -557,6 +578,63 @@ static void menu_draw(void)
     crash_report_draw(48);       // over the colour bars, only after a crash
 }
 
+#ifdef CYD_NO_TOUCH
+// No touch (the Galagino build): the buttons. UP / DOWN choose, FIRE or START
+// changes the setting (LEFT / RIGHT the volume), PLAY or COIN leaves.
+static void menu_cursor(int i, uint16_t c)
+{
+    int h = (i == MENU_N - 1) ? 38 : 32, y = menu_y[i] - 3;
+    fill_rect(8, y, 224, 2, c);
+    fill_rect(8, y + h + 4, 224, 2, c);
+    fill_rect(8, y, 2, h + 6, c);
+    fill_rect(230, y, 2, h + 6, c);
+}
+
+void run_menu(bool wait_forever)
+{
+    set_landscape(false);
+    menu_draw();
+    int sel = MENU_N - 1;
+    menu_cursor(sel, C_YELLOW);
+    lcd_flush();
+    int64_t deadline = esp_timer_get_time() + 6000000;
+    unsigned was = ~0u;                     // (what was held when the menu came up: not a press)
+    for (;;) {
+        if (!wait_forever && esp_timer_get_time() > deadline) break;
+        nunchuk_t nc;
+        unsigned now = 0;
+        if (nunchuk_read(&nc) && nc.ok)
+            now = (nc_up(&nc) ? 1u : 0) | (nc_down(&nc) ? 2u : 0) | (nc_left(&nc) ? 4u : 0) |
+                  (nc_right(&nc) ? 8u : 0) | (nc.z || nc.c ? 16u : 0);
+        if (gpio_get_level(PIN_BOOT_BTN) == 0) now |= 32u;
+        unsigned press = now & ~was;
+        was = now;
+        if (!press) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+        deadline = esp_timer_get_time() + 15000000;
+        if (press & 32u) break;
+        int old = sel;
+        if (press & 1u) do sel = (sel + MENU_N - 1) % MENU_N; while (sel == 4);
+        if (press & 2u) do sel = (sel + 1) % MENU_N; while (sel == 4);
+        if (sel != old) { menu_cursor(old, C_BLACK); menu_cursor(sel, C_YELLOW); lcd_flush(); continue; }
+        if (sel == 3 && (press & 12u)) {
+            cyd_cfg.volume = (uint8_t)((cyd_cfg.volume + ((press & 8u) ? 1 : 4)) % 5);
+        } else if (press & 16u) {
+            if (sel == MENU_N - 1) break;
+            switch (sel) {
+            case 0: cyd_cfg.invert ^= 1; lcd_orientation(); break;
+            case 1: cyd_cfg.bgr ^= 1; break;
+            case 2: cyd_cfg.rot180 ^= 1; lcd_orientation(); break;
+            case 3: cyd_cfg.volume = (cyd_cfg.volume + 1) % 5; break;
+            }
+        } else continue;
+        cyd_settings_save();
+        menu_draw();
+        menu_cursor(sel, C_YELLOW);
+        lcd_flush();
+    }
+    cyd_settings_save();
+}
+#else
 void run_menu(bool wait_forever)
 {
     set_landscape(false);
@@ -586,6 +664,7 @@ void run_menu(bool wait_forever)
     }
     cyd_settings_save();
 }
+#endif
 
 
 // ----------------------------------------------------------------------------
@@ -647,10 +726,12 @@ void cyd_boot(const cyd_game_t *g)
     }
     cyd_settings_load();
     crash_report_init();
+#if PIN_LED_R >= 0
     gpio_config_t led = { .pin_bit_mask = (1ULL << PIN_LED_R) | (1ULL << PIN_LED_G) | (1ULL << PIN_LED_B),
                           .mode = GPIO_MODE_OUTPUT };
     gpio_config(&led);
     gpio_set_level(PIN_LED_R, 1); gpio_set_level(PIN_LED_G, 1); gpio_set_level(PIN_LED_B, 1);
+#endif
     gpio_config_t bb = { .pin_bit_mask = 1ULL << PIN_BOOT_BTN, .mode = GPIO_MODE_INPUT, .pull_up_en = 1 };
     gpio_config(&bb);
 #ifdef CMESYS_S3KIT
@@ -707,6 +788,12 @@ void cyd_rom_error(void)
 void cyd_setup_ui(void)
 {
     bool force = gpio_get_level(PIN_BOOT_BTN) == 0;
+#ifdef CYD_NO_TOUCH
+    // (no touch to calibrate: the settings menu, for 6 s or until PLAY; COIN
+    // held at power-on keeps it up)
+    run_menu(force);
+#else
     if (!cyd_cfg.cal_ok || !cyd_cfg.land_ok || force) calibrate();
     run_menu(force);
+#endif
 }

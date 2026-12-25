@@ -48,12 +48,21 @@ bool ql_sd_mount(void)
         .quadhd_io_num = -1,
         .max_transfer_sz = 4000,
     };
+#ifdef CMESYS_GALAGINO
+    // (the bus is the display's too: whichever starts it, the LCD's bands fit)
+    bus.max_transfer_sz = 320 * 16 * 2 + 16;
+#endif
     // SPI_DMA_CH_AUTO: on the ESP32 SDSPI_DEFAULT_DMA asks for DMA channel 1,
     // which the LCD bus (SPI2, CH_AUTO) already has -> ESP_ERR_INVALID_STATE,
     // the bus was never set up and the card never answered.
     static bool bus_ok;
     if (!bus_ok) {
         esp_err_t e = spi_bus_initialize(host.slot, &bus, SPI_DMA_CH_AUTO);
+#ifdef CMESYS_GALAGINO
+        // (the Galagino build: the microSD module shares the display's bus,
+        // VSPI, already set up by lcd_init with the card's MISO)
+        if (e == ESP_ERR_INVALID_STATE) e = ESP_OK;
+#endif
         if (e != ESP_OK) {
             ESP_LOGE(TAG, "spi_bus_initialize: %s", esp_err_to_name(e));
             return false;
