@@ -1,0 +1,366 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1560' height='1120' viewBox='0 0 1560 1120'>
+<rect width='1560' height='1120' fill='white'/>
+<text x='780.0' y='36' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='24' fill='#1a1a1a' font-weight='bold'>cMESYS ESP32-S3 kit: circuito</text>
+<text x='780.0' y='58' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='12.5' fill='#666'>Cables de señal dibujados; alimentación (5V, 3V3) y masa (GND) con símbolos. Todas las masas unidas.</text>
+<rect x='680' y='110' width='220' height='730' rx='8' fill='#eef3fa' stroke='#333' stroke-width='2'/>
+<text x='790.0' y='132' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='15' fill='#1a1a1a' font-weight='bold'>ESP32-S3-DevKitC-1</text>
+<text x='790.0' y='148' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='10.5' fill='#666'>N16R8 (vista de arriba)</text>
+<text x='694' y='174' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>3V3</text>
+<text x='694' y='204' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>3V3</text>
+<text x='694' y='234' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>RST</text>
+<text x='694' y='264' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO4</text>
+<text x='694' y='294' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO5</text>
+<text x='694' y='324' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO6</text>
+<text x='694' y='354' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO7</text>
+<text x='694' y='384' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO15</text>
+<text x='694' y='414' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO16</text>
+<text x='694' y='444' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO17</text>
+<text x='694' y='474' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO18</text>
+<text x='694' y='504' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO8</text>
+<text x='694' y='534' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO3</text>
+<text x='694' y='564' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO46</text>
+<text x='694' y='594' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO9</text>
+<text x='694' y='624' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO10</text>
+<text x='694' y='654' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO11</text>
+<text x='694' y='684' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO12</text>
+<text x='694' y='714' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO13</text>
+<text x='694' y='744' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO14</text>
+<text x='694' y='774' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>5V</text>
+<text x='694' y='804' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>G</text>
+<text x='886' y='174' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>G</text>
+<text x='886' y='204' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>TX (43)</text>
+<text x='886' y='234' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>RX (44)</text>
+<text x='886' y='264' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO1</text>
+<text x='886' y='294' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO2</text>
+<text x='886' y='324' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO42</text>
+<text x='886' y='354' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO41</text>
+<text x='886' y='384' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO40</text>
+<text x='886' y='414' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO39</text>
+<text x='886' y='444' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO38</text>
+<text x='886' y='474' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO37</text>
+<text x='886' y='504' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO36</text>
+<text x='886' y='534' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO35</text>
+<text x='886' y='564' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO0</text>
+<text x='886' y='594' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO45</text>
+<text x='886' y='624' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO48</text>
+<text x='886' y='654' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO47</text>
+<text x='886' y='684' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO21</text>
+<text x='886' y='714' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO20</text>
+<text x='886' y='744' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GPIO19</text>
+<text x='886' y='774' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>G</text>
+<text x='886' y='804' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>G</text>
+<rect x='710' y='836' width='40' height='14' rx='3' fill='#ccc' stroke='#333'/>
+<rect x='830' y='836' width='40' height='14' rx='3' fill='#ccc' stroke='#333'/>
+<text x='730' y='866' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='10.5' fill='#666'>USB-C UART</text>
+<text x='850' y='866' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='10.5' fill='#666'>USB-C USB</text>
+<text x='730' y='880' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='10' fill='#666'>(alimentar y grabar)</text>
+<line x1='680' y1='770' x2='654' y2='770' stroke='#333' stroke-width='2'/>
+<circle cx='680' cy='770' r='3.5' fill='#333'/>
+<line x1='654' y1='761' x2='654' y2='779' stroke='#c0392b' stroke-width='3'/>
+<text x='648' y='774' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11' fill='#c0392b' font-weight='bold'>5V</text>
+<line x1='680' y1='800' x2='654' y2='800' stroke='#333' stroke-width='2'/>
+<circle cx='680' cy='800' r='3.5' fill='#333'/>
+<line x1='654' y1='788' x2='654' y2='812' stroke='#333' stroke-width='2'/>
+<line x1='650' y1='792' x2='650' y2='808' stroke='#333' stroke-width='2'/>
+<line x1='646' y1='796' x2='646' y2='804' stroke='#333' stroke-width='2'/>
+<line x1='680' y1='170' x2='654' y2='170' stroke='#333' stroke-width='2'/>
+<circle cx='680' cy='170' r='3.5' fill='#333'/>
+<line x1='654' y1='161' x2='654' y2='179' stroke='#c0392b' stroke-width='3'/>
+<text x='648' y='174' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11' fill='#c0392b' font-weight='bold'>3V3</text>
+<line x1='900' y1='170' x2='926' y2='170' stroke='#333' stroke-width='2'/>
+<circle cx='900' cy='170' r='3.5' fill='#333'/>
+<line x1='926' y1='158' x2='926' y2='182' stroke='#333' stroke-width='2'/>
+<line x1='930' y1='162' x2='930' y2='178' stroke='#333' stroke-width='2'/>
+<line x1='934' y1='166' x2='934' y2='174' stroke='#333' stroke-width='2'/>
+<rect x='110' y='100' width='250' height='524' rx='8' fill='#f7f7f7' stroke='#333' stroke-width='2'/>
+<text x='235.0' y='122' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='15' fill='#1a1a1a' font-weight='bold'>TFT 2.8" SPI 320x240</text>
+<text x='235.0' y='138' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='10.5' fill='#666'>ILI9341 + XPT2046 + microSD</text>
+<text x='350' y='166' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>VCC</text>
+<text x='350' y='192' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GND</text>
+<text x='350' y='218' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>CS</text>
+<text x='350' y='244' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>RESET</text>
+<text x='350' y='270' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>DC</text>
+<text x='350' y='296' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>SDI</text>
+<text x='350' y='322' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>SCK</text>
+<text x='350' y='348' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>LED</text>
+<text x='350' y='374' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>SDO</text>
+<text x='350' y='400' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>T_CLK</text>
+<text x='350' y='426' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>T_CS</text>
+<text x='350' y='452' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>T_DIN</text>
+<text x='350' y='478' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>T_DO</text>
+<text x='350' y='504' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>T_IRQ</text>
+<text x='350' y='530' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>SD_CS</text>
+<text x='350' y='556' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>SD_MOSI</text>
+<text x='350' y='582' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>SD_MISO</text>
+<text x='350' y='608' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>SD_SCK</text>
+<line x1='360' y1='162' x2='386' y2='162' stroke='#333' stroke-width='2'/>
+<circle cx='360' cy='162' r='3.5' fill='#333'/>
+<line x1='386' y1='153' x2='386' y2='171' stroke='#c0392b' stroke-width='3'/>
+<text x='392' y='166' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11' fill='#c0392b' font-weight='bold'>5V</text>
+<line x1='360' y1='188' x2='386' y2='188' stroke='#333' stroke-width='2'/>
+<circle cx='360' cy='188' r='3.5' fill='#333'/>
+<line x1='386' y1='176' x2='386' y2='200' stroke='#333' stroke-width='2'/>
+<line x1='390' y1='180' x2='390' y2='196' stroke='#333' stroke-width='2'/>
+<line x1='394' y1='184' x2='394' y2='192' stroke='#333' stroke-width='2'/>
+<line x1='360' y1='240' x2='386' y2='240' stroke='#333' stroke-width='2'/>
+<circle cx='360' cy='240' r='3.5' fill='#333'/>
+<line x1='386' y1='231' x2='386' y2='249' stroke='#c0392b' stroke-width='3'/>
+<text x='392' y='244' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11' fill='#c0392b' font-weight='bold'>3V3</text>
+<line x1='360' y1='370' x2='374' y2='370' stroke='#999' stroke-width='2'/>
+<text x='378' y='374' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='13' fill='#999'>×</text>
+<line x1='360' y1='500' x2='374' y2='500' stroke='#999' stroke-width='2'/>
+<text x='378' y='504' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='13' fill='#999'>×</text>
+<rect x='110' y='700' width='250' height='238' rx='8' fill='#f7f7f7' stroke='#333' stroke-width='2'/>
+<text x='235.0' y='722' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='15' fill='#1a1a1a' font-weight='bold'>MAX98357A</text>
+<text x='235.0' y='738' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='10.5' fill='#666'>amplificador I2S, 3 W</text>
+<text x='350' y='766' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>VIN</text>
+<text x='350' y='792' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GND</text>
+<text x='350' y='818' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>SD</text>
+<text x='350' y='844' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GAIN</text>
+<text x='350' y='870' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>DIN</text>
+<text x='350' y='896' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>BCLK</text>
+<text x='350' y='922' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>LRC</text>
+<line x1='360' y1='762' x2='386' y2='762' stroke='#333' stroke-width='2'/>
+<circle cx='360' cy='762' r='3.5' fill='#333'/>
+<line x1='386' y1='753' x2='386' y2='771' stroke='#c0392b' stroke-width='3'/>
+<text x='392' y='766' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11' fill='#c0392b' font-weight='bold'>5V</text>
+<line x1='360' y1='788' x2='386' y2='788' stroke='#333' stroke-width='2'/>
+<circle cx='360' cy='788' r='3.5' fill='#333'/>
+<line x1='386' y1='776' x2='386' y2='800' stroke='#333' stroke-width='2'/>
+<line x1='390' y1='780' x2='390' y2='796' stroke='#333' stroke-width='2'/>
+<line x1='394' y1='784' x2='394' y2='792' stroke='#333' stroke-width='2'/>
+<line x1='360' y1='814' x2='386' y2='814' stroke='#333' stroke-width='2'/>
+<circle cx='360' cy='814' r='3.5' fill='#333'/>
+<line x1='386' y1='805' x2='386' y2='823' stroke='#c0392b' stroke-width='3'/>
+<text x='392' y='818' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11' fill='#c0392b' font-weight='bold'>5V</text>
+<line x1='360' y1='840' x2='374' y2='840' stroke='#999' stroke-width='2'/>
+<text x='378' y='844' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11' fill='#999'>× (9 dB)</text>
+<line x1='110' y1='800' x2='80' y2='800' stroke='#333' stroke-width='2'/>
+<line x1='110' y1='840' x2='80' y2='840' stroke='#333' stroke-width='2'/>
+<rect x='66' y='792' width='14' height='56' fill='#fbeff6' stroke='#333' stroke-width='2'/>
+<polygon points='66,792 44,772 44,868 66,848' fill='#fbeff6' stroke='#333' stroke-width='2'/>
+<text x='54' y='890' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='11' fill='#1a1a1a'>4-8 Ω</text>
+<text x='118' y='796' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='12' fill='#1a1a1a'>+</text>
+<text x='118' y='836' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='12' fill='#1a1a1a'>−</text>
+<rect x='1240' y='760' width='210' height='160' rx='8' fill='#f7f7f7' stroke='#333' stroke-width='2'/>
+<text x='1345.0' y='782' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='15' fill='#1a1a1a' font-weight='bold'>USB-A hembra</text>
+<text x='1345.0' y='798' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='10.5' fill='#666'>teclado y/o ratón</text>
+<text x='1250' y='826' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>VBUS</text>
+<text x='1250' y='852' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>D−</text>
+<text x='1250' y='878' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>D+</text>
+<text x='1250' y='904' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a'>GND</text>
+<line x1='1240' y1='822' x2='1214' y2='822' stroke='#333' stroke-width='2'/>
+<circle cx='1240' cy='822' r='3.5' fill='#333'/>
+<line x1='1214' y1='813' x2='1214' y2='831' stroke='#c0392b' stroke-width='3'/>
+<text x='1208' y='826' text-anchor='end' font-family='DejaVu Sans, Arial, sans-serif' font-size='11' fill='#c0392b' font-weight='bold'>5V</text>
+<line x1='1240' y1='900' x2='1214' y2='900' stroke='#333' stroke-width='2'/>
+<circle cx='1240' cy='900' r='3.5' fill='#333'/>
+<line x1='1214' y1='888' x2='1214' y2='912' stroke='#333' stroke-width='2'/>
+<line x1='1210' y1='892' x2='1210' y2='908' stroke='#333' stroke-width='2'/>
+<line x1='1206' y1='896' x2='1206' y2='904' stroke='#333' stroke-width='2'/>
+<rect x='1060' y='100' width='390' height='588' rx='8' fill='#f7f7f7' stroke='#333' stroke-width='2'/>
+<text x='1255.0' y='122' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='15' fill='#1a1a1a' font-weight='bold'>Pulsadores</text>
+<text x='1255.0' y='138' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='10.5' fill='#666'>a GND, pull-up interno</text>
+<line x1='1060' y1='160' x2='1170' y2='160' stroke='#333' stroke-width='2'/>
+<circle cx='1170' cy='160' r='3.5' fill='#333'/>
+<line x1='1170' y1='160' x2='1210' y2='144' stroke='#333' stroke-width='2'/>
+<line x1='1186' y1='138' x2='1200' y2='148' stroke='#333' stroke-width='2'/>
+<circle cx='1216' cy='160' r='3.5' fill='#333'/>
+<line x1='1216' y1='160' x2='1280' y2='160' stroke='#333' stroke-width='2'/>
+<line x1='1280' y1='160' x2='1306' y2='160' stroke='#333' stroke-width='2'/>
+<circle cx='1280' cy='160' r='3.5' fill='#333'/>
+<line x1='1306' y1='148' x2='1306' y2='172' stroke='#333' stroke-width='2'/>
+<line x1='1310' y1='152' x2='1310' y2='168' stroke='#333' stroke-width='2'/>
+<line x1='1314' y1='156' x2='1314' y2='164' stroke='#333' stroke-width='2'/>
+<text x='1080' y='152' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a' font-weight='bold'>ARRIBA</text>
+<line x1='1060' y1='222' x2='1170' y2='222' stroke='#333' stroke-width='2'/>
+<circle cx='1170' cy='222' r='3.5' fill='#333'/>
+<line x1='1170' y1='222' x2='1210' y2='206' stroke='#333' stroke-width='2'/>
+<line x1='1186' y1='200' x2='1200' y2='210' stroke='#333' stroke-width='2'/>
+<circle cx='1216' cy='222' r='3.5' fill='#333'/>
+<line x1='1216' y1='222' x2='1280' y2='222' stroke='#333' stroke-width='2'/>
+<line x1='1280' y1='222' x2='1306' y2='222' stroke='#333' stroke-width='2'/>
+<circle cx='1280' cy='222' r='3.5' fill='#333'/>
+<line x1='1306' y1='210' x2='1306' y2='234' stroke='#333' stroke-width='2'/>
+<line x1='1310' y1='214' x2='1310' y2='230' stroke='#333' stroke-width='2'/>
+<line x1='1314' y1='218' x2='1314' y2='226' stroke='#333' stroke-width='2'/>
+<text x='1080' y='214' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a' font-weight='bold'>ABAJO</text>
+<line x1='1060' y1='284' x2='1170' y2='284' stroke='#333' stroke-width='2'/>
+<circle cx='1170' cy='284' r='3.5' fill='#333'/>
+<line x1='1170' y1='284' x2='1210' y2='268' stroke='#333' stroke-width='2'/>
+<line x1='1186' y1='262' x2='1200' y2='272' stroke='#333' stroke-width='2'/>
+<circle cx='1216' cy='284' r='3.5' fill='#333'/>
+<line x1='1216' y1='284' x2='1280' y2='284' stroke='#333' stroke-width='2'/>
+<line x1='1280' y1='284' x2='1306' y2='284' stroke='#333' stroke-width='2'/>
+<circle cx='1280' cy='284' r='3.5' fill='#333'/>
+<line x1='1306' y1='272' x2='1306' y2='296' stroke='#333' stroke-width='2'/>
+<line x1='1310' y1='276' x2='1310' y2='292' stroke='#333' stroke-width='2'/>
+<line x1='1314' y1='280' x2='1314' y2='288' stroke='#333' stroke-width='2'/>
+<text x='1080' y='276' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a' font-weight='bold'>IZQUIERDA</text>
+<line x1='1060' y1='346' x2='1170' y2='346' stroke='#333' stroke-width='2'/>
+<circle cx='1170' cy='346' r='3.5' fill='#333'/>
+<line x1='1170' y1='346' x2='1210' y2='330' stroke='#333' stroke-width='2'/>
+<line x1='1186' y1='324' x2='1200' y2='334' stroke='#333' stroke-width='2'/>
+<circle cx='1216' cy='346' r='3.5' fill='#333'/>
+<line x1='1216' y1='346' x2='1280' y2='346' stroke='#333' stroke-width='2'/>
+<line x1='1280' y1='346' x2='1306' y2='346' stroke='#333' stroke-width='2'/>
+<circle cx='1280' cy='346' r='3.5' fill='#333'/>
+<line x1='1306' y1='334' x2='1306' y2='358' stroke='#333' stroke-width='2'/>
+<line x1='1310' y1='338' x2='1310' y2='354' stroke='#333' stroke-width='2'/>
+<line x1='1314' y1='342' x2='1314' y2='350' stroke='#333' stroke-width='2'/>
+<text x='1080' y='338' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a' font-weight='bold'>DERECHA</text>
+<line x1='1060' y1='408' x2='1170' y2='408' stroke='#333' stroke-width='2'/>
+<circle cx='1170' cy='408' r='3.5' fill='#333'/>
+<line x1='1170' y1='408' x2='1210' y2='392' stroke='#333' stroke-width='2'/>
+<line x1='1186' y1='386' x2='1200' y2='396' stroke='#333' stroke-width='2'/>
+<circle cx='1216' cy='408' r='3.5' fill='#333'/>
+<line x1='1216' y1='408' x2='1280' y2='408' stroke='#333' stroke-width='2'/>
+<line x1='1280' y1='408' x2='1306' y2='408' stroke='#333' stroke-width='2'/>
+<circle cx='1280' cy='408' r='3.5' fill='#333'/>
+<line x1='1306' y1='396' x2='1306' y2='420' stroke='#333' stroke-width='2'/>
+<line x1='1310' y1='400' x2='1310' y2='416' stroke='#333' stroke-width='2'/>
+<line x1='1314' y1='404' x2='1314' y2='412' stroke='#333' stroke-width='2'/>
+<text x='1080' y='400' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a' font-weight='bold'>A</text>
+<line x1='1060' y1='470' x2='1170' y2='470' stroke='#333' stroke-width='2'/>
+<circle cx='1170' cy='470' r='3.5' fill='#333'/>
+<line x1='1170' y1='470' x2='1210' y2='454' stroke='#333' stroke-width='2'/>
+<line x1='1186' y1='448' x2='1200' y2='458' stroke='#333' stroke-width='2'/>
+<circle cx='1216' cy='470' r='3.5' fill='#333'/>
+<line x1='1216' y1='470' x2='1280' y2='470' stroke='#333' stroke-width='2'/>
+<line x1='1280' y1='470' x2='1306' y2='470' stroke='#333' stroke-width='2'/>
+<circle cx='1280' cy='470' r='3.5' fill='#333'/>
+<line x1='1306' y1='458' x2='1306' y2='482' stroke='#333' stroke-width='2'/>
+<line x1='1310' y1='462' x2='1310' y2='478' stroke='#333' stroke-width='2'/>
+<line x1='1314' y1='466' x2='1314' y2='474' stroke='#333' stroke-width='2'/>
+<text x='1080' y='462' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a' font-weight='bold'>B</text>
+<line x1='1060' y1='532' x2='1170' y2='532' stroke='#333' stroke-width='2'/>
+<circle cx='1170' cy='532' r='3.5' fill='#333'/>
+<line x1='1170' y1='532' x2='1210' y2='516' stroke='#333' stroke-width='2'/>
+<line x1='1186' y1='510' x2='1200' y2='520' stroke='#333' stroke-width='2'/>
+<circle cx='1216' cy='532' r='3.5' fill='#333'/>
+<line x1='1216' y1='532' x2='1280' y2='532' stroke='#333' stroke-width='2'/>
+<line x1='1280' y1='532' x2='1306' y2='532' stroke='#333' stroke-width='2'/>
+<circle cx='1280' cy='532' r='3.5' fill='#333'/>
+<line x1='1306' y1='520' x2='1306' y2='544' stroke='#333' stroke-width='2'/>
+<line x1='1310' y1='524' x2='1310' y2='540' stroke='#333' stroke-width='2'/>
+<line x1='1314' y1='528' x2='1314' y2='536' stroke='#333' stroke-width='2'/>
+<text x='1080' y='524' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a' font-weight='bold'>X</text>
+<line x1='1060' y1='594' x2='1170' y2='594' stroke='#333' stroke-width='2'/>
+<circle cx='1170' cy='594' r='3.5' fill='#333'/>
+<line x1='1170' y1='594' x2='1210' y2='578' stroke='#333' stroke-width='2'/>
+<line x1='1186' y1='572' x2='1200' y2='582' stroke='#333' stroke-width='2'/>
+<circle cx='1216' cy='594' r='3.5' fill='#333'/>
+<line x1='1216' y1='594' x2='1280' y2='594' stroke='#333' stroke-width='2'/>
+<line x1='1280' y1='594' x2='1306' y2='594' stroke='#333' stroke-width='2'/>
+<circle cx='1280' cy='594' r='3.5' fill='#333'/>
+<line x1='1306' y1='582' x2='1306' y2='606' stroke='#333' stroke-width='2'/>
+<line x1='1310' y1='586' x2='1310' y2='602' stroke='#333' stroke-width='2'/>
+<line x1='1314' y1='590' x2='1314' y2='598' stroke='#333' stroke-width='2'/>
+<text x='1080' y='586' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a' font-weight='bold'>Y</text>
+<line x1='1060' y1='656' x2='1170' y2='656' stroke='#333' stroke-width='2'/>
+<circle cx='1170' cy='656' r='3.5' fill='#333'/>
+<line x1='1170' y1='656' x2='1210' y2='640' stroke='#333' stroke-width='2'/>
+<line x1='1186' y1='634' x2='1200' y2='644' stroke='#333' stroke-width='2'/>
+<circle cx='1216' cy='656' r='3.5' fill='#333'/>
+<line x1='1216' y1='656' x2='1280' y2='656' stroke='#333' stroke-width='2'/>
+<line x1='1280' y1='656' x2='1306' y2='656' stroke='#333' stroke-width='2'/>
+<circle cx='1280' cy='656' r='3.5' fill='#333'/>
+<line x1='1306' y1='644' x2='1306' y2='668' stroke='#333' stroke-width='2'/>
+<line x1='1310' y1='648' x2='1310' y2='664' stroke='#333' stroke-width='2'/>
+<line x1='1314' y1='652' x2='1314' y2='660' stroke='#333' stroke-width='2'/>
+<text x='1080' y='648' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='11.5' fill='#1a1a1a' font-weight='bold'>START</text>
+<text x='1255' y='678' text-anchor='middle' font-family='DejaVu Sans, Arial, sans-serif' font-size='10.5' fill='#666'>SELECT = botón BOOT de la placa (GPIO0)</text>
+<polyline points='680,620 640,620 640,214 360,214' fill='none' stroke='#1f6fb2' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='620' r='3.5' fill='#1f6fb2'/>
+<circle cx='360' cy='214' r='3.5' fill='#1f6fb2'/>
+<polyline points='680,590 628,590 628,266 360,266' fill='none' stroke='#1f6fb2' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='590' r='3.5' fill='#1f6fb2'/>
+<circle cx='360' cy='266' r='3.5' fill='#1f6fb2'/>
+<polyline points='680,650 616,650 616,292 360,292' fill='none' stroke='#1f6fb2' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='650' r='3.5' fill='#1f6fb2'/>
+<circle cx='360' cy='292' r='3.5' fill='#1f6fb2'/>
+<polyline points='680,680 604,680 604,318 360,318' fill='none' stroke='#1f6fb2' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='680' r='3.5' fill='#1f6fb2'/>
+<circle cx='360' cy='318' r='3.5' fill='#1f6fb2'/>
+<polyline points='680,470 592,470 592,344 360,344' fill='none' stroke='#1f6fb2' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='470' r='3.5' fill='#1f6fb2'/>
+<circle cx='360' cy='344' r='3.5' fill='#1f6fb2'/>
+<polyline points='680,260 580,260 580,396 360,396' fill='none' stroke='#2a8c4a' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='260' r='3.5' fill='#2a8c4a'/>
+<circle cx='360' cy='396' r='3.5' fill='#2a8c4a'/>
+<polyline points='680,350 568,350 568,422 360,422' fill='none' stroke='#2a8c4a' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='350' r='3.5' fill='#2a8c4a'/>
+<circle cx='360' cy='422' r='3.5' fill='#2a8c4a'/>
+<polyline points='680,290 556,290 556,448 360,448' fill='none' stroke='#2a8c4a' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='290' r='3.5' fill='#2a8c4a'/>
+<circle cx='360' cy='448' r='3.5' fill='#2a8c4a'/>
+<polyline points='680,320 544,320 544,474 360,474' fill='none' stroke='#2a8c4a' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='320' r='3.5' fill='#2a8c4a'/>
+<circle cx='360' cy='474' r='3.5' fill='#2a8c4a'/>
+<polyline points='900,320 916,320 916,96 532,96 532,526 360,526' fill='none' stroke='#b07800' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='320' r='3.5' fill='#b07800'/>
+<circle cx='360' cy='526' r='3.5' fill='#b07800'/>
+<polyline points='900,350 923,350 923,89 520,89 520,552 360,552' fill='none' stroke='#b07800' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='350' r='3.5' fill='#b07800'/>
+<circle cx='360' cy='552' r='3.5' fill='#b07800'/>
+<polyline points='900,380 930,380 930,82 508,82 508,578 360,578' fill='none' stroke='#b07800' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='380' r='3.5' fill='#b07800'/>
+<circle cx='360' cy='578' r='3.5' fill='#b07800'/>
+<polyline points='900,410 937,410 937,75 496,75 496,604 360,604' fill='none' stroke='#b07800' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='410' r='3.5' fill='#b07800'/>
+<circle cx='360' cy='604' r='3.5' fill='#b07800'/>
+<polyline points='680,440 484,440 484,866 360,866' fill='none' stroke='#a8327a' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='440' r='3.5' fill='#a8327a'/>
+<circle cx='360' cy='866' r='3.5' fill='#a8327a'/>
+<polyline points='680,380 472,380 472,892 360,892' fill='none' stroke='#a8327a' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='380' r='3.5' fill='#a8327a'/>
+<circle cx='360' cy='892' r='3.5' fill='#a8327a'/>
+<polyline points='680,410 460,410 460,918 360,918' fill='none' stroke='#a8327a' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='410' r='3.5' fill='#a8327a'/>
+<circle cx='360' cy='918' r='3.5' fill='#a8327a'/>
+<polyline points='900,740 944,740 944,848 1240,848' fill='none' stroke='#0a8a8a' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='740' r='3.5' fill='#0a8a8a'/>
+<circle cx='1240' cy='848' r='3.5' fill='#0a8a8a'/>
+<polyline points='900,710 951,710 951,874 1240,874' fill='none' stroke='#0a8a8a' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='710' r='3.5' fill='#0a8a8a'/>
+<circle cx='1240' cy='874' r='3.5' fill='#0a8a8a'/>
+<polyline points='900,260 958,260 958,160 1060,160' fill='none' stroke='#5b4bb7' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='260' r='3.5' fill='#5b4bb7'/>
+<circle cx='1060' cy='160' r='3.5' fill='#5b4bb7'/>
+<polyline points='900,290 965,290 965,222 1060,222' fill='none' stroke='#5b4bb7' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='290' r='3.5' fill='#5b4bb7'/>
+<circle cx='1060' cy='222' r='3.5' fill='#5b4bb7'/>
+<polyline points='900,680 972,680 972,284 1060,284' fill='none' stroke='#5b4bb7' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='680' r='3.5' fill='#5b4bb7'/>
+<circle cx='1060' cy='284' r='3.5' fill='#5b4bb7'/>
+<polyline points='900,650 979,650 979,346 1060,346' fill='none' stroke='#5b4bb7' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='650' r='3.5' fill='#5b4bb7'/>
+<circle cx='1060' cy='346' r='3.5' fill='#5b4bb7'/>
+<polyline points='680,560 448,560 448,1000 986,1000 986,408 1060,408' fill='none' stroke='#5b4bb7' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='560' r='3.5' fill='#5b4bb7'/>
+<circle cx='1060' cy='408' r='3.5' fill='#5b4bb7'/>
+<polyline points='900,590 993,590 993,470 1060,470' fill='none' stroke='#5b4bb7' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='900' cy='590' r='3.5' fill='#5b4bb7'/>
+<circle cx='1060' cy='470' r='3.5' fill='#5b4bb7'/>
+<polyline points='680,740 436,740 436,1010 1000,1010 1000,532 1060,532' fill='none' stroke='#5b4bb7' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='740' r='3.5' fill='#5b4bb7'/>
+<circle cx='1060' cy='532' r='3.5' fill='#5b4bb7'/>
+<polyline points='680,710 424,710 424,1020 1007,1020 1007,594 1060,594' fill='none' stroke='#5b4bb7' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='710' r='3.5' fill='#5b4bb7'/>
+<circle cx='1060' cy='594' r='3.5' fill='#5b4bb7'/>
+<polyline points='680,500 412,500 412,1030 1014,1030 1014,656 1060,656' fill='none' stroke='#5b4bb7' stroke-width='2.2' stroke-linejoin='round'/>
+<circle cx='680' cy='500' r='3.5' fill='#5b4bb7'/>
+<circle cx='1060' cy='656' r='3.5' fill='#5b4bb7'/>
+<line x1='110' y1='1090' x2='140' y2='1090' stroke='#1f6fb2' stroke-width='4'/>
+<text x='146' y='1094' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='12' fill='#1a1a1a'>pantalla (SPI2)</text>
+<line x1='300' y1='1090' x2='330' y2='1090' stroke='#2a8c4a' stroke-width='4'/>
+<text x='336' y='1094' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='12' fill='#1a1a1a'>táctil</text>
+<line x1='490' y1='1090' x2='520' y2='1090' stroke='#b07800' stroke-width='4'/>
+<text x='526' y='1094' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='12' fill='#1a1a1a'>microSD (SPI3)</text>
+<line x1='680' y1='1090' x2='710' y2='1090' stroke='#a8327a' stroke-width='4'/>
+<text x='716' y='1094' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='12' fill='#1a1a1a'>audio I2S</text>
+<line x1='870' y1='1090' x2='900' y2='1090' stroke='#5b4bb7' stroke-width='4'/>
+<text x='906' y='1094' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='12' fill='#1a1a1a'>pulsadores</text>
+<line x1='1060' y1='1090' x2='1090' y2='1090' stroke='#0a8a8a' stroke-width='4'/>
+<text x='1096' y='1094' text-anchor='start' font-family='DejaVu Sans, Arial, sans-serif' font-size='12' fill='#1a1a1a'>USB host</text>
+</svg>
