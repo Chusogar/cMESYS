@@ -46,7 +46,17 @@ static void writer_task(void *arg)
         r_tail = t;
         xSemaphoreGive(space);
         size_t done = 0;
-        if (i2s_channel_write(tx, out, sizeof out, &done, pdMS_TO_TICKS(500)) != ESP_OK) vTaskDelay(1);
+        static int fails;
+        if (i2s_channel_write(tx, out, sizeof out, &done, pdMS_TO_TICKS(500)) != ESP_OK || done < sizeof out) {
+            if (++fails >= 3) {         // (the I2S is not taking samples: timer pacing from now)
+                ESP_LOGE(TAG, "I2S not taking samples; switching to timer pacing");
+                dead = true;
+                xSemaphoreGive(space);
+                vTaskDelete(NULL);
+            }
+            continue;
+        }
+        fails = 0;
         chunks++;
     }
 }
@@ -93,6 +103,7 @@ void dac_audio_push(const uint8_t *s, int n)
     while (n > 0) {
         const uint32_t room = RING - (r_head - r_tail);
         if (room == 0) {
+            if (dead) { timer_pace(n); return; }
             const uint32_t c0 = chunks;
             if (xSemaphoreTake(space, pdMS_TO_TICKS(500)) != pdTRUE && chunks == c0) {
                 ESP_LOGE(TAG, "I2S stopped taking samples; switching to timer pacing");
