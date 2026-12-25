@@ -6,6 +6,7 @@ Recreativas, ordenadores y consolas clásicas en C11, en un solo árbol de fuent
 - **Web** con Emscripten.
 - **Android**: un APK por ordenador o consola y una app con todas las recreativas.
 - **ESP32 CYD**: la ESP32-2432S028 "Cheap Yellow Display", variante ST7789 de 240x320 por SPI.
+- **Kit cMESYS ESP32-S3**: una ESP32-S3 N16R8 con TFT táctil de 2,8", amplificador I2S, pulsadores y teclado/ratón USB ([montaje](main/ports/esp32s3-kit/README.md)).
 - **Waveshare RP2040-PiZero y RP2350-PiZero**, con salida HDMI.
 
 Hay **43 máquinas**: 11 recreativas, 12 ordenadores y 20 consolas. Casi todas son migraciones a C de los drivers de [dsp-cpp](https://github.com/Chusogar/dsp-cpp), con los detalles que faltaban comprobados con MAME. Las ROMs y BIOS no están en el repositorio: se pueden compilar dentro del programa o leerse al arrancar de una carpeta, de la microSD o del almacenamiento del móvil, sueltas o en el `.zip` de MAME (ver [ROMs y BIOS](#roms-y-bios)).
@@ -395,6 +396,8 @@ main/
     web/                     la misma API que sdl2 sobre Emscripten (USE_SDL=2 + ASYNCIFY)
     android/                 build_apk.sh, build_arcade.sh, JNI y Java (ver su README)
     esp32-cyd/               LCD SPI/DMA, táctil XPT2046, menú de ajustes en NVS, DAC, Nunchuk
+    esp32-vga32/             TTGO VGA32: VGA, PS/2, pico_vga32.c (los ordenadores de megas)
+    esp32s3-kit/             kit ESP32-S3: pines, pulsadores y USB HID, audio I2S, pico_kit.c, esquema
     rp2040-pizero/           pico_port.c (HDMI, sonido, USB), CMakeLists.txt (RP2040 y RP2350), rp2350/
 tools/
   regen.sh <id>              mete las ROMs de roms/<id>/ en rom_data.c (y regenera las tablas de Musashi);
@@ -522,6 +525,29 @@ idf.py -B build/vga32-c64 -DBOARD=vga32 -DGAME=c64 build
 ```
 
 Las pantallas verticales del CYD se ven giradas (su parte de arriba a la izquierda). Sin probar aún en la placa.
+
+### Kit cMESYS ESP32-S3
+
+Un montaje de componentes comerciales: una ESP32-S3-DevKitC-1 **N16R8** (16 MB de flash y 8 MB de PSRAM octal), un TFT SPI de 2,8" y 320x240 (ILI9341, o ST7789 con `LCD=st7789`) con táctil XPT2046 y microSD, un MAX98357A con altavoz, nueve pulsadores (y SELECT, el BOOT de la placa) y un conector USB-A para un teclado y/o ratón USB. El esquema, la lista de componentes y las conexiones están en [`main/ports/esp32s3-kit/README.md`](main/ports/esp32s3-kit/README.md).
+
+Lleva todas las máquinas de la VGA32. Las del CYD usan sus frontends (`<máquina>_cyd.c`) sin cambios sobre el puerto del CYD (`ports/esp32-cyd/cyd.c`) con los pines del kit. Las de megas usan sus frontends de la RP2350 sobre `ports/esp32s3-kit/pico_kit.c`. Los botones y el USB hacen de Nunchuk, de BOOT y de consola serie, como el PS/2 de la VGA32:
+
+| | |
+|---|---|
+| Cruceta, A, B / cursores, Ctrl, Alt | el Nunchuk (palanca, Z, C) |
+| SELECT / F1 | el botón BOOT (toque: moneda o la acción de la máquina; mantenido: menú) |
+| START, X, Y | Enter, Espacio y F12 (TURBO) en la consola serie |
+| Teclado USB | lo que se teclea entra en la máquina; en las de megas, el teclado entero |
+| Ratón USB | las pistolas y Star Wars; en las de megas, el ratón |
+| Sonido | I2S al MAX98357A (BCLK 15, LRC 16, DIN 17) |
+
+```sh
+./build_s3kit.sh                   # todas: dist/<máquina>_s3kit_full.bin (en 0x0) y _app_0x10000.bin
+./build_s3kit.sh ql amiga          # algunas
+idf.py -B build/s3kit-ql -DBOARD=s3kit -DGAME=ql build
+```
+
+Todas compilan. En QEMU (ESP32-S3), el QL del kit da las mismas huellas de imagen que el del CYD. Falta probarlo en la placa: la pantalla, el táctil, el USB y el I2S no se pueden emular.
 
 ### RP2040-PiZero
 

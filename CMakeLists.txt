@@ -13,7 +13,8 @@ if(NOT DEFINED GAME)
 endif()
 set(GAME ${GAME} CACHE STRING "Machine to build (arcade GAME or ql / spectrum48 / spectrum128 / plus3 / pentagon / pentagon1024 / scorpion)")
 # BOARD: cyd (the ESP32 Cheap Yellow Display, by default) or vga32 (LilyGO TTGO
-# VGA32 v1.4: VGA, PS/2, 4 MB of PSRAM; its own sdkconfig in the build folder).
+# VGA32 v1.4: VGA, PS/2, 4 MB of PSRAM; its own sdkconfig in the build folder)
+# or s3kit (the cMESYS ESP32-S3 kit: ports/esp32s3-kit).
 if(NOT DEFINED BOARD)
     if(DEFINED ENV{BOARD})
         set(BOARD $ENV{BOARD})
@@ -21,7 +22,7 @@ if(NOT DEFINED BOARD)
         set(BOARD cyd)
     endif()
 endif()
-set(BOARD ${BOARD} CACHE STRING "Board: cyd or vga32")
+set(BOARD ${BOARD} CACHE STRING "Board: cyd, vga32 or s3kit")
 # The CYD arcades on the common frontend (ARCADES in arcades.mk): their ROMs
 # and graphics live in the flash (no PSRAM), so their own partition table,
 # with the arccache, and sdkconfig.
@@ -30,6 +31,12 @@ string(REGEX REPLACE "^ARCADES := *" "" _arc_flash "${_arc_flash}")
 string(REPLACE " " ";" _arc_flash "${_arc_flash}")
 if(BOARD STREQUAL "vga32")
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.vga32")
+    set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
+elseif(BOARD STREQUAL "s3kit")
+    # the cMESYS ESP32-S3 kit (ESP32-S3 N16R8: 16 MB of flash, 8 MB of octal
+    # PSRAM): every machine, its RAM and ROMs in the PSRAM, as the VGA32's
+    set(IDF_TARGET esp32s3)
+    set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.s3kit")
     set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
 elseif(GAME MATCHES "^(indytemp|roadrunn|gauntlet|outrun|snowbros|trackfld|pbobble|retofinv|robocop|polepos|polepos2|starwars|exl100|exeltel)$")
     # the arcades with their own ROM loaders (and the Exelvision computers, the

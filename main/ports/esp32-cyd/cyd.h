@@ -7,6 +7,11 @@
 // ----------------------------------------------------------------------------
 // Board pins
 // ----------------------------------------------------------------------------
+#ifdef CMESYS_S3KIT
+// The cMESYS ESP32-S3 kit (ports/esp32s3-kit/kit_pins.h): the same API, its
+// own pins, an I2S amplifier, buttons and a USB keyboard / mouse
+#include "../esp32s3-kit/kit_pins.h"
+#else
 #define LCD_HOST       SPI2_HOST
 #define PIN_LCD_SCLK   14
 #define PIN_LCD_MOSI   13
@@ -28,6 +33,8 @@
 #define PIN_LED_R      4
 #define PIN_LED_G      16
 #define PIN_LED_B      17
+
+#endif
 
 #define BAND           16    // lines per LCD transfer
 
@@ -95,6 +102,14 @@ void draw_button(int x, int y, int w, int h, const char *label, int sc, uint16_t
 void xpt_init(void);
 bool xpt_read_raw(int *ra, int *rb);
 bool touch_get(int *x, int *y);
+#ifdef CMESYS_S3KIT
+// The kit's USB mouse (ports/esp32s3-kit/kit_input.c), as the TTGO VGA32's:
+// cyd_mouse_raw(true) hands it to the game; cyd_mouse() the pointer in the
+// current orientation and the buttons (bit 0 left, 1 right, 2 middle)
+#define CYD_MOUSE 1
+void cyd_mouse_raw(bool on);
+bool cyd_mouse(int *x, int *y, unsigned *buttons);
+#endif
 void calibrate(void);
 void run_menu(bool wait_forever);
 void crash_report_init(void);

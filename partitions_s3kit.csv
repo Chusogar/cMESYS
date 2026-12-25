@@ -1,0 +1,8 @@
+# Name,   Type, SubType, Offset,   Size
+# The cMESYS ESP32-S3 kit (16 MB): the app (with its ROMs when built in) in
+# up to 12 MB, the ROM images / arccache (built from the microSD on the
+# first boot, then kept) in the 3.9 MB after it
+nvs,      data, nvs,     0x9000,   0x6000
+phy_init, data, phy,     0xf000,   0x1000
+factory,  app,  factory, 0x10000,  0xC00000
+arccache, data, 0x40,    0xC10000, 0x3F0000

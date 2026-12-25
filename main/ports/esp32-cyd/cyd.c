@@ -28,6 +28,13 @@
 
 static const char *TAG = "cyd";
 
+#ifdef CMESYS_S3KIT
+#include "kit_input.h"
+#define BOARD_NAME "CMESYS ESP32-S3 KIT"
+#else
+#define BOARD_NAME "ESP32 CYD ST7789"
+#endif
+
 // Runtime screen geometry (portrait for setup, landscape for the game)
 int scr_w = 240, scr_h = 320;
 static bool landscape;
@@ -120,12 +127,30 @@ void lcd_init(void)
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)LCD_HOST, &io, &lcd_io));
     esp_lcd_panel_dev_config_t pc = {
         .reset_gpio_num = PIN_LCD_RST,
+#ifdef LCD_PANEL_ILI9341
+        .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_BGR,     // (the usual ILI9341 module's)
+#else
         .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
+#endif
         .bits_per_pixel = 16,
     };
+    // (an ILI9341 takes the ST7789's commands: sleep out, pixel format,
+    // MADCTL, display on; its own power and gamma settings follow)
     ESP_ERROR_CHECK(esp_lcd_new_panel_st7789(lcd_io, &pc, &panel));
     esp_lcd_panel_reset(panel);
     esp_lcd_panel_init(panel);
+#ifdef LCD_PANEL_ILI9341
+    static const struct { uint8_t cmd, n, d[15]; } ili[] = {
+        {0xCF, 3, {0x00, 0xC1, 0x30}}, {0xED, 4, {0x64, 0x03, 0x12, 0x81}}, {0xE8, 3, {0x85, 0x00, 0x78}},
+        {0xCB, 5, {0x39, 0x2C, 0x00, 0x34, 0x02}}, {0xF7, 1, {0x20}}, {0xEA, 2, {0x00, 0x00}},
+        {0xC0, 1, {0x23}}, {0xC1, 1, {0x10}}, {0xC5, 2, {0x3E, 0x28}}, {0xC7, 1, {0x86}},
+        {0xB1, 2, {0x00, 0x18}}, {0xB6, 3, {0x08, 0x82, 0x27}}, {0xF2, 1, {0x00}}, {0x26, 1, {0x01}},
+        {0xE0, 15, {0x0F, 0x31, 0x2B, 0x0C, 0x0E, 0x08, 0x4E, 0xF1, 0x37, 0x07, 0x10, 0x03, 0x0E, 0x09, 0x00}},
+        {0xE1, 15, {0x00, 0x0E, 0x14, 0x03, 0x11, 0x07, 0x31, 0xC1, 0x48, 0x08, 0x0F, 0x0C, 0x31, 0x36, 0x0F}},
+    };
+    for (size_t i = 0; i < sizeof ili / sizeof ili[0]; i++)
+        esp_lcd_panel_io_tx_param(lcd_io, ili[i].cmd, ili[i].d, ili[i].n);
+#endif
     for (int i = 0; i < 2; i++) {
         band_buf[i] = heap_caps_malloc(320 * BAND * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         assert(band_buf[i]);
@@ -518,10 +543,10 @@ static void menu_draw(void)
     if (game->subtitle) {
         draw_text_c(120, 6, game->title, 2, rgb565(game->title_rgb[0], game->title_rgb[1], game->title_rgb[2]), C_BLACK);
         draw_text_c(120, 24, game->subtitle, 1, C_CYAN, C_BLACK);
-        draw_text_c(120, 34, "ESP32 CYD ST7789", 1, C_WHITE, C_BLACK);
+        draw_text_c(120, 34, BOARD_NAME, 1, C_WHITE, C_BLACK);
     } else {
         draw_text_c(120, 8, game->title, 2, rgb565(game->title_rgb[0], game->title_rgb[1], game->title_rgb[2]), C_BLACK);
-        draw_text_c(120, 30, "ESP32 CYD ST7789", 1, C_WHITE, C_BLACK);
+        draw_text_c(120, 30, BOARD_NAME, 1, C_WHITE, C_BLACK);
     }
     fill_rect(12, 46, 54, 22, C_RED);
     fill_rect(66, 46, 54, 22, C_GREEN);
@@ -628,6 +653,9 @@ void cyd_boot(const cyd_game_t *g)
     gpio_set_level(PIN_LED_R, 1); gpio_set_level(PIN_LED_G, 1); gpio_set_level(PIN_LED_B, 1);
     gpio_config_t bb = { .pin_bit_mask = 1ULL << PIN_BOOT_BTN, .mode = GPIO_MODE_INPUT, .pull_up_en = 1 };
     gpio_config(&bb);
+#ifdef CMESYS_S3KIT
+    kit_input_start();                  // (its buttons, the USB keyboard and mouse)
+#endif
     // BOOT held at power-on: the ROM images in the flash are built again
     ri_rebuild = gpio_get_level(PIN_BOOT_BTN) == 0;
     // (the microSD is mounted when first read: mounting it here took ~20 KB
