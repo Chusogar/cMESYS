@@ -414,10 +414,39 @@ static void emu_task(void *arg)
                 if (!(bits & (1u << b))) zxspec_key(cpu_m, ZX_KEY(r, b), true);
         }
         zxspec_joy(cpu_m, in_joy);
+#ifdef CYD_HEADLESS_TEST
+        // (QEMU: BEEP 1,0 typed after the boot: Caps+Symbol = extended mode,
+        // Symbol+Z = BEEP, 1, Symbol+N = ",", 0, ENTER, a key every 10 frames)
+        static uint32_t hl_frame;
+        static const uint8_t hl_keys[][2][2] = {
+            {{0, 0}, {7, 1}}, {{7, 1}, {0, 1}}, {{3, 0}, {9, 9}}, {{7, 1}, {7, 3}}, {{4, 0}, {9, 9}}, {{6, 0}, {9, 9}},
+        };
+        if (hl_frame >= 250 && hl_frame < 250 + 10 * 6 && (hl_frame - 250) % 10 < 5)
+            for (int k = 0; k < 2; k++) {
+                const uint8_t *q = hl_keys[(hl_frame - 250) / 10][k];
+                if (q[0] < 8) zxspec_key(cpu_m, ZX_KEY(q[0], q[1]), true);
+            }
+#endif
 
         int64_t t0 = esp_timer_get_time();
         const int16_t *pcm;
         int n = zxspec_run_frame(cpu_m, &pcm);
+#ifdef CYD_HEADLESS_TEST
+        // the picture's and the sound's fingerprints every 100 frames (compared with the CYD's / the PC's)
+        {
+            static uint32_t snd = 2166136261u;
+            for (int i = 0; i < n; i++) snd = (snd ^ (uint16_t)pcm[i]) * 16777619u;
+            if (++hl_frame % 100 == 0) {
+                static uint16_t row[320];
+                uint32_t h = 2166136261u;
+                for (int y = 0; y < 240; y++) {
+                    zxspec_render_row565(cpu_m, y, row);
+                    for (int x = 0; x < 320; x++) h = (h ^ row[x]) * 16777619u;
+                }
+                ESP_LOGI(TAG, "HASH frame %u picture %08x sound %08x", (unsigned)hl_frame, (unsigned)h, (unsigned)snd);
+            }
+        }
+#endif
         int sh = gain_shift[cyd_cfg.volume % 5];
         for (int i = 0; i < n; i++) {
             int v = sh ? 128 + (pcm[i] >> sh) : 128;
