@@ -64,6 +64,15 @@ elseif(BOARD STREQUAL "s3kit")
     set(PORT_INC ports/esp32-cyd ports/esp32s3-kit)
     set(PORT_REQ usb esp_driver_i2s)
     set(PORT_DEFS CMESYS_S3KIT PIN_SD_CS=42 PIN_SD_SCK=39 PIN_SD_MOSI=41 PIN_SD_MISO=40)
+elseif(BOARD STREQUAL "galagino")
+    # Till Harbaum's Galagino breadboard build (ports/esp32-galagino): the
+    # CYD's port (cyd.c, without touch) on a classic ESP32 DevKit with an
+    # ILI9341, its 7 buttons for the Nunchuk and BOOT, the DAC on GPIO25 and an
+    # optional microSD module on the display's SPI bus (CS GPIO17)
+    set(PORT ports/esp32-cyd/cyd.c ports/esp32-cyd/dac_audio.c ports/esp32-galagino/galagino_input.c)
+    set(PORT_INC ports/esp32-cyd ports/esp32-galagino)
+    set(PORT_DEFS CMESYS_GALAGINO DAC_AUDIO_CHAN_MASK=DAC_CHANNEL_MASK_CH0
+                  PIN_SD_CS=17 PIN_SD_SCK=18 PIN_SD_MOSI=23 PIN_SD_MISO=19)
 else()
     set(PORT ports/esp32-cyd/cyd.c ports/esp32-cyd/dac_audio.c ports/esp32-cyd/nunchuk.c)
     set(PORT_INC ports/esp32-cyd)
@@ -338,8 +347,9 @@ foreach(opt CYD_HEADLESS_TEST CYD_QEMU_DAC CYD_QEMU_FULL CYD_QEMU_SOLO CYD_DIAG 
         target_compile_definitions(${COMPONENT_LIB} PRIVATE ${opt})
     endif()
 endforeach()
-# the kit with a 2.8" ST7789 module instead of an ILI9341 (build_s3kit.sh LCD=st7789)
-if(DEFINED ENV{S3KIT_LCD_ST7789})
+# the kit (build_s3kit.sh LCD=st7789) or the Galagino build (build_galagino.sh
+# LCD=st7789) with a 2.8" ST7789 module instead of an ILI9341
+if(DEFINED ENV{S3KIT_LCD_ST7789} OR DEFINED ENV{LCD_ST7789})
     target_compile_definitions(${COMPONENT_LIB} PRIVATE LCD_PANEL_ST7789)
 endif()
 if(DEFINED ENV{LCD_SPI_MHZ})

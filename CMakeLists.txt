@@ -14,7 +14,8 @@ endif()
 set(GAME ${GAME} CACHE STRING "Machine to build (arcade GAME or ql / spectrum48 / spectrum128 / plus3 / pentagon / pentagon1024 / scorpion)")
 # BOARD: cyd (the ESP32 Cheap Yellow Display, by default) or vga32 (LilyGO TTGO
 # VGA32 v1.4: VGA, PS/2, 4 MB of PSRAM; its own sdkconfig in the build folder)
-# or s3kit (the cMESYS ESP32-S3 kit: ports/esp32s3-kit).
+# or s3kit (the cMESYS ESP32-S3 kit: ports/esp32s3-kit) or galagino (Galagino's
+# breadboard build: classic ESP32, ILI9341, buttons; ports/esp32-galagino).
 if(NOT DEFINED BOARD)
     if(DEFINED ENV{BOARD})
         set(BOARD $ENV{BOARD})
@@ -22,7 +23,7 @@ if(NOT DEFINED BOARD)
         set(BOARD cyd)
     endif()
 endif()
-set(BOARD ${BOARD} CACHE STRING "Board: cyd, vga32 or s3kit")
+set(BOARD ${BOARD} CACHE STRING "Board: cyd, vga32, s3kit or galagino")
 # The CYD arcades on the common frontend (ARCADES in arcades.mk): their ROMs
 # and graphics live in the flash (no PSRAM), so their own partition table,
 # with the arccache, and sdkconfig.

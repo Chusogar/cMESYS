@@ -9,6 +9,15 @@
 //   Core 1 : Z80 + ULA + tape/AY -> DAC GPIO26
 //   Core 0 : 320x240 RGB565 -> ST7789, XPT2046 touch, Nunchuk, BOOT, serial
 //
+// Without touch (CYD_NO_TOUCH: the Galagino build, ports/esp32-galagino):
+//   D-pad + FIRE   the joystick: Cursor (CAPS+5-8), Kempston, Sinclair (6-0)
+//                  or QAOP + SPACE, chosen in the media menu (kept in NVS)
+//   START          SPACE (START + FIRE: ENTER)
+//   COIN tap       the on-screen keyboard (D-pad moves, FIRE presses, CAPS
+//                  and SYMBOL stay down for the next key, START = ENTER)
+//   COIN hold      the media menu (UP / DOWN, FIRE chooses, COIN closes)
+// The media menu takes the Nunchuk / buttons on every board.
+//
 // Touch zones (hold MEDIA for the SD menu; short tap = tape play/stop):
 //     MEDIA | 1    | 2    | HELP
 //     LEFT  | UP   | DOWN | RIGHT
@@ -30,6 +39,7 @@
 #include "zxspec_core.h"
 #include "rom_data.h"
 #include "zxspec_sd.h"
+#include "font5x7.h"
 
 #ifndef ZX_MODEL
 #define ZX_MODEL ZX_SPEC48
@@ -43,6 +53,17 @@ static volatile int64_t toast_until;
 static volatile bool media_menu_req, help_req, tape_toggle_req, full_redraw, turbo, magic_req;
 static volatile uint8_t in_keys[8];
 static volatile uint8_t in_joy;
+// The buttons / Nunchuk and BOOT as the menus read them (input_task)
+enum { NAV_UP = 1, NAV_DOWN = 2, NAV_LEFT = 4, NAV_RIGHT = 8, NAV_FIRE = 16, NAV_START = 32, NAV_COIN = 64 };
+static volatile uint8_t in_nav;
+// The joystick the D-pad / stick is (cyd_cfg.pad[0])
+enum { JOY_CURSOR, JOY_KEMPSTON, JOY_SINCLAIR, JOY_QAOP, JOY_MODES };
+static const char *const joy_name[JOY_MODES] = { "Cursor (5-8)", "Kempston", "Sinclair (6-0)", "QAOP + SPACE" };
+static int joy_mode(void) { return cyd_cfg.pad[0] < JOY_MODES ? cyd_cfg.pad[0] : JOY_CURSOR; }
+// The on-screen keyboard (no touch): over the picture's top 80 lines
+#define OSK_H 80
+static volatile bool osk_on, osk_caps, osk_sym;
+static volatile int osk_sel = 10;           // (on Q)
 static SemaphoreHandle_t frame_ready;
 static volatile uint32_t frames_shown, video_busy_us;
 static volatile uint32_t diag_emu_frames, diag_vid_frames;
@@ -72,6 +93,92 @@ static const bool zone_need_caps[3][4] = {
     { false, false, false, false },
 };
 
+// The on-screen keyboard: the Spectrum's 40 keys in its 4 rows
+static const int osk_key[40] = {
+    ZXK_1, ZXK_2, ZXK_3, ZXK_4, ZXK_5, ZXK_6, ZXK_7, ZXK_8, ZXK_9, ZXK_0,
+    ZXK_Q, ZXK_W, ZXK_E, ZXK_R, ZXK_T, ZXK_Y, ZXK_U, ZXK_I, ZXK_O, ZXK_P,
+    ZXK_A, ZXK_S, ZXK_D, ZXK_F, ZXK_G, ZXK_H, ZXK_J, ZXK_K, ZXK_L, ZXK_ENTER,
+    ZXK_CAPS, ZXK_Z, ZXK_X, ZXK_C, ZXK_V, ZXK_B, ZXK_N, ZXK_M, ZXK_SYMB, ZXK_SPACE,
+};
+static const char *const osk_label[40] = {
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
+    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P",
+    "A", "S", "D", "F", "G", "H", "J", "K", "L", "ENT",
+    "CAPS", "Z", "X", "C", "V", "B", "N", "M", "SYM", "SPC",
+};
+
+// Lines y0 .. y0 + BAND - 1 of the keyboard into buf (320 wide): keys of
+// 32 x 20, the chosen one yellow, CAPS / SYMBOL red while they are kept down
+static void osk_render_band(int y0, uint16_t *buf)
+{
+    const uint16_t c_edge = rgb565(0, 0, 0), c_key = rgb565(50, 50, 60), c_txt = rgb565(255, 255, 255);
+    const uint16_t c_sel = rgb565(255, 220, 0), c_lock = rgb565(170, 30, 30);
+    for (int dy = 0; dy < BAND; dy++) {
+        int y = y0 + dy, r = y / 20, ky = y % 20;
+        uint16_t *o = buf + dy * 320;
+        for (int c = 0; c < 10; c++) {
+            int i = r * 10 + c;
+            bool lock = (osk_key[i] == ZXK_CAPS && osk_caps) || (osk_key[i] == ZXK_SYMB && osk_sym);
+            uint16_t bg = i == osk_sel ? c_sel : lock ? c_lock : c_key;
+            uint16_t fg = i == osk_sel ? c_edge : c_txt;
+            const char *t = osk_label[i];
+            int n = (int)strlen(t), tx = c * 32 + 16 - (n * 6 - 1) / 2, row = ky - 6;
+            for (int kx = 0; kx < 32; kx++) {
+                int x = c * 32 + kx;
+                uint16_t px = (kx == 0 || ky == 0) ? c_edge : bg;
+                if (row >= 0 && row < 7 && x >= tx && x < tx + n * 6) {
+                    int ci = (x - tx) / 6, col = (x - tx) % 6;
+                    unsigned ch = (unsigned char)t[ci];
+                    if (col < 5 && ch >= 32 && ch <= 90 && (font5x7[ch - 32][col] >> row) & 1) px = fg;
+                }
+                o[x] = px;
+            }
+        }
+    }
+}
+
+#ifdef CYD_NO_TOUCH
+// (no touch zones: what the buttons do)
+static void draw_help(void)
+{
+    fill_rect(0, 0, 320, 240, C_BLACK);
+    draw_text_c(160, 8, zxspec_title(ZX_MODEL), 2, C_YELLOW, C_BLACK);
+    static const char *const lines[] = {
+        "D-PAD + FIRE  JOYSTICK (MENU: TYPE)",
+        "START         SPACE",
+        "START + FIRE  ENTER",
+        "COIN TAP      ON-SCREEN KEYBOARD",
+        "              (FIRE PRESSES, START=ENTER)",
+        "COIN HOLD     MENU: SD FILES, TAPE,",
+        "              JOYSTICK, TURBO",
+        "COIN AT POWER-ON  SETTINGS",
+    };
+    for (int i = 0; i < (int)(sizeof lines / sizeof lines[0]); i++)
+        draw_text(16, 44 + i * 18, lines[i], 1, C_WHITE, C_BLACK);
+    char s[48];
+    snprintf(s, sizeof s, "JOYSTICK: %s", joy_name[joy_mode()]);
+    draw_text_c(160, 200, s, 1, C_CYAN, C_BLACK);
+    draw_text_c(160, 222, "PRESS A BUTTON", 1, C_YELLOW, C_BLACK);
+    lcd_flush();
+}
+
+// A button pressed (and let go) or the time is up (help screens)
+static void wait_button(int64_t us)
+{
+    int64_t until = esp_timer_get_time() + us;
+    bool seen = false;
+    for (;;) {
+        nunchuk_t nc;
+        bool any = gpio_get_level(PIN_BOOT_BTN) == 0;
+        if (nunchuk_read(&nc) && nc.ok)
+            any |= nc.z || nc.c || nc_left(&nc) || nc_right(&nc) || nc_up(&nc) || nc_down(&nc);
+        if (any) seen = true;
+        else if (seen) return;
+        if (!seen && esp_timer_get_time() > until) return;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+#else
 static void draw_help(void)
 {
     fill_rect(0, 0, 320, 240, C_BLACK);
@@ -92,6 +199,7 @@ static void draw_help(void)
     draw_text_c(160, 230, s, 1, C_YELLOW, C_DGREY);
     lcd_flush();
 }
+#endif
 
 static char menu_msg[64];
 static volatile bool emu_hold, emu_held;
@@ -132,8 +240,9 @@ static void run_media_menu(void)
     int nfiles = 0;
     bool sd_ok = ql_sd_mount();
     if (sd_ok) nfiles = ql_sd_list_ext(files, QL_SD_MAX_FILES, exts);
-    int n = nfiles + 3;
+    int n = nfiles + 4;                     // the files, tape, TURBO, joystick, close
     int sel = 0, scroll = 0;
+    uint8_t nav_was = in_nav;               // (COIN still held from opening the menu)
     const int visible = 8;
     hold_emulation(true);
     menu_msg[0] = 0;
@@ -164,25 +273,49 @@ static void run_media_menu(void)
             if (idx < nfiles) snprintf(label, sizeof label, "%.36s", files[idx].name);
             else if (idx == nfiles) snprintf(label, sizeof label, "Tape play / pause");
             else if (idx == nfiles + 1) snprintf(label, sizeof label, "TURBO %s", turbo ? "off" : "on");
+            else if (idx == nfiles + 2) snprintf(label, sizeof label, "Joystick: %s", joy_name[joy_mode()]);
             else snprintf(label, sizeof label, "Close");
             uint16_t bg = (idx == sel) ? rgb565(40, 90, 160) : C_DGREY;
             fill_rect(20, 44 + i * 22, 280, 20, bg);
             draw_text(28, 48 + i * 22, label, 1, C_WHITE, bg);
         }
-        draw_text_c(160, 228, "tap row to load  bottom=close", 1, C_YELLOW, C_BLACK);
+#ifdef CYD_NO_TOUCH
+        draw_text_c(160, 228, "UP/DOWN choose  FIRE load  COIN close", 1, C_YELLOW, C_BLACK);
+#else
+        draw_text_c(160, 228, "tap row to load  bottom=close  (or stick + Z)", 1, C_YELLOW, C_BLACK);
+#endif
         lcd_flush();
 
-        int x = 0, y = 0;
-        while (!touch_get(&x, &y)) vTaskDelay(pdMS_TO_TICKS(20));
-        int row = (y - 44) / 22;
-        if (y >= 44 && row >= 0 && row < visible) {
-            int idx = scroll + row;
-            if (idx >= n) {
+        // a row touched, or the buttons / Nunchuk: UP / DOWN move, FIRE or
+        // START (Z / C) choose, COIN (BOOT) closes
+        int pick = -2;                      // -2: moved (draw again), -1: close
+        for (;;) {
+            int x = 0, y = 0;
+            if (touch_get(&x, &y)) {
+                int row = (y - 44) / 22;
+                if (y >= 44 && row >= 0 && row < visible && scroll + row < n) pick = scroll + row;
+                else if (y > 220) pick = -1;
                 while (touch_get(&x, &y)) vTaskDelay(pdMS_TO_TICKS(20));
+                if (pick != -2) break;
                 continue;
             }
-            sel = idx;
-            while (touch_get(&x, &y)) vTaskDelay(pdMS_TO_TICKS(20));
+            uint8_t now = in_nav, press = (uint8_t)(now & ~nav_was);
+            nav_was = now;
+            if (press & NAV_UP) { sel = (sel + n - 1) % n; break; }
+            if (press & NAV_DOWN) { sel = (sel + 1) % n; break; }
+            if (press & (NAV_FIRE | NAV_START)) { pick = sel; break; }
+            if (press & NAV_COIN) { pick = -1; break; }
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+        if (pick == -2) continue;
+        if (pick >= 0 && pick == nfiles + 2) {          // the joystick: the next one, stays in the menu
+            sel = pick;
+            cyd_cfg.pad[0] = (uint8_t)((joy_mode() + 1) % JOY_MODES);
+            cyd_settings_save();
+            continue;
+        }
+        if (pick >= 0 && pick < n - 1) {
+            sel = pick;
             if (sel < nfiles) {
                 fill_rect(20, 44 + (sel - scroll) * 22, 280, 20, rgb565(140, 110, 20));
                 draw_text(28, 48 + (sel - scroll) * 22, "Loading...", 1, C_WHITE, rgb565(140, 110, 20));
@@ -198,17 +331,10 @@ static void run_media_menu(void)
                 turbo = !turbo;
                 show_toast(turbo ? "TURBO on" : "TURBO off");
             }
-            full_redraw = true;
-            hold_emulation(false);
-            return;
-        } else if (y > 220) {
-            while (touch_get(&x, &y)) vTaskDelay(pdMS_TO_TICKS(20));
-            full_redraw = true;
-            hold_emulation(false);
-            return;
-        } else {
-            while (touch_get(&x, &y)) vTaskDelay(pdMS_TO_TICKS(20));
         }
+        full_redraw = true;
+        hold_emulation(false);
+        return;
     }
 }
 
@@ -261,24 +387,110 @@ static void input_task(void *arg)
         touch_was = t;
 
         bool boot = gpio_get_level(PIN_BOOT_BTN) == 0;
+#ifdef CYD_HEADLESS_TEST
+        boot = false;                       // (QEMU: no buttons; its GPIOs read 0)
+#endif
         static int64_t boot_t0;
-        if (boot && !boot_was) boot_t0 = now;
-        if (boot && boot_was && now - boot_t0 > 800000 && !media_menu_req) {
+        static bool boot_long;
+        if (boot && !boot_was) { boot_t0 = now; boot_long = false; }
+        if (boot && boot_was && !boot_long && now - boot_t0 > 800000 && !media_menu_req) {
             media_menu_req = true;
-            boot_t0 = now + 10000000;
+            boot_long = true;               // (its release is not a tap)
         }
-        if (!boot && boot_was && now - boot_t0 < 800000) tape_toggle_req = true;
+        if (!boot && boot_was && !boot_long && !media_menu_req) {
+#ifdef CYD_NO_TOUCH
+            osk_on = !osk_on;               // tap: the on-screen keyboard
+            osk_caps = osk_sym = false;
+#else
+            tape_toggle_req = true;         // tap: tape play / pause
+#endif
+        }
         boot_was = boot;
 
+        // the Nunchuk (the Galagino build: its buttons)
+        uint8_t nav = boot ? NAV_COIN : 0;
         nunchuk_t nc;
-        if (nunchuk_read(&nc) && nc.ok) {
-            if (nc_left(&nc)) { PRESS(ZXK_CAPS); PRESS(ZXK_5); }
-            if (nc_right(&nc)) { PRESS(ZXK_CAPS); PRESS(ZXK_8); }
-            if (nc_up(&nc)) { PRESS(ZXK_CAPS); PRESS(ZXK_7); }
-            if (nc_down(&nc)) { PRESS(ZXK_CAPS); PRESS(ZXK_6); }
-            if (nc.z) joy |= 16;
-            if (nc.c) PRESS(ZXK_SPACE);
-            if (nc.c && nc.z) PRESS(ZXK_ENTER);
+        if (nunchuk_read(&nc) && nc.ok)
+            nav |= (uint8_t)((nc_up(&nc) ? NAV_UP : 0) | (nc_down(&nc) ? NAV_DOWN : 0) |
+                             (nc_left(&nc) ? NAV_LEFT : 0) | (nc_right(&nc) ? NAV_RIGHT : 0) |
+                             (nc.z ? NAV_FIRE : 0) | (nc.c ? NAV_START : 0));
+#ifdef CYD_HEADLESS_TEST
+        nav = 0;
+#endif
+        in_nav = nav;
+        const bool fire = nav & NAV_FIRE, start = nav & NAV_START;
+        if (media_menu_req || help_req) {
+            // (the menu reads in_nav: nothing goes to the machine)
+        } else if (osk_on) {
+            // the on-screen keyboard: the D-pad moves (repeating while held),
+            // FIRE presses the key (CAPS / SYMBOL: kept for the next one),
+            // START is ENTER
+            static uint8_t dir_was;
+            static int64_t rep_t;
+            static bool fire_was, fire_key;
+            static int fire_sel;
+            uint8_t dirs = nav & (NAV_UP | NAV_DOWN | NAV_LEFT | NAV_RIGHT);
+            uint8_t move = (uint8_t)(dirs & ~dir_was);
+            if (move) rep_t = now + 350000;
+            else if (dirs && now >= rep_t) { move = dirs; rep_t = now + 120000; }
+            dir_was = dirs;
+            if (move) {
+                int r = osk_sel / 10, c = osk_sel % 10;
+                if (move & NAV_LEFT) c = (c + 9) % 10;
+                if (move & NAV_RIGHT) c = (c + 1) % 10;
+                if (move & NAV_UP) r = (r + 3) % 4;
+                if (move & NAV_DOWN) r = (r + 1) % 4;
+                osk_sel = r * 10 + c;
+            }
+            if (fire && !fire_was) {
+                fire_sel = osk_sel;
+                if (osk_key[fire_sel] == ZXK_CAPS) osk_caps = !osk_caps;
+                else if (osk_key[fire_sel] == ZXK_SYMB) osk_sym = !osk_sym;
+                else fire_key = true;
+            }
+            if (fire && fire_key) {
+                PRESS(osk_key[fire_sel]);
+                if (osk_caps) PRESS(ZXK_CAPS);
+                if (osk_sym) PRESS(ZXK_SYMB);
+            }
+            if (!fire && fire_key) {        // (the key let go: CAPS / SYMBOL too)
+                fire_key = false;
+                osk_caps = osk_sym = false;
+            }
+            fire_was = fire;
+            if (start) PRESS(ZXK_ENTER);
+        } else if (start && fire) {
+            PRESS(ZXK_ENTER);               // START + FIRE (C + Z)
+        } else {
+            // the joystick chosen in the menu; START (C) is SPACE
+            const bool l = nav & NAV_LEFT, r = nav & NAV_RIGHT, u = nav & NAV_UP, d = nav & NAV_DOWN;
+            switch (joy_mode()) {
+            case JOY_KEMPSTON:
+                joy |= (uint8_t)((r ? 1 : 0) | (l ? 2 : 0) | (d ? 4 : 0) | (u ? 8 : 0) | (fire ? 16 : 0));
+                break;
+            case JOY_SINCLAIR:              // Interface 2, port 1: 6 7 8 9 0
+                if (l) PRESS(ZXK_6);
+                if (r) PRESS(ZXK_7);
+                if (d) PRESS(ZXK_8);
+                if (u) PRESS(ZXK_9);
+                if (fire) PRESS(ZXK_0);
+                break;
+            case JOY_QAOP:
+                if (u) PRESS(ZXK_Q);
+                if (d) PRESS(ZXK_A);
+                if (l) PRESS(ZXK_O);
+                if (r) PRESS(ZXK_P);
+                if (fire) PRESS(ZXK_SPACE);
+                break;
+            default:                        // Cursor: CAPS + 5 6 7 8 (fire: 0, and Kempston's)
+                if (l) { PRESS(ZXK_CAPS); PRESS(ZXK_5); }
+                if (r) { PRESS(ZXK_CAPS); PRESS(ZXK_8); }
+                if (u) { PRESS(ZXK_CAPS); PRESS(ZXK_7); }
+                if (d) { PRESS(ZXK_CAPS); PRESS(ZXK_6); }
+                if (fire) { PRESS(ZXK_0); joy |= 16; }
+                break;
+            }
+            if (start) PRESS(ZXK_SPACE);
         }
 
         uint8_t ch;
@@ -327,8 +539,11 @@ static void input_task(void *arg)
 static void render_band(int y0)
 {
     uint16_t *buf = lcd_get_buf();
-    for (int dy = 0; dy < BAND; dy++)
-        zxspec_render_row565(cpu_m, y0 + dy, buf + dy * 320);
+    if (osk_on && y0 < OSK_H)                // the on-screen keyboard over the top
+        osk_render_band(y0, buf);
+    else
+        for (int dy = 0; dy < BAND; dy++)
+            zxspec_render_row565(cpu_m, y0 + dy, buf + dy * 320);
     lcd_blit(0, y0, 320, BAND, buf);
 }
 
@@ -508,12 +723,17 @@ void app_main(void)
     zxspec_set_rgb565(cpu_m, rgb565);       // the panel's byte order and BGR / invert settings
 #ifndef CYD_HEADLESS_TEST
     draw_help();
+#ifdef CYD_NO_TOUCH
+    nunchuk_init(NUNCHUK_SDA, NUNCHUK_SCL);     // (the buttons)
+    wait_button(5000000);
+#else
     {
         int x, y;
         int64_t until = esp_timer_get_time() + 5000000;
         while (!touch_get(&x, &y) && esp_timer_get_time() < until) vTaskDelay(pdMS_TO_TICKS(20));
         while (touch_get(&x, &y)) vTaskDelay(pdMS_TO_TICKS(20));
     }
+#endif
 #endif
     fill_rect(0, 0, 320, 240, C_BLACK);
     lcd_flush();

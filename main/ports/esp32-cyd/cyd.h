@@ -11,6 +11,10 @@
 // The cMESYS ESP32-S3 kit (ports/esp32s3-kit/kit_pins.h): the same API, its
 // own pins, an I2S amplifier, buttons and a USB keyboard / mouse
 #include "../esp32s3-kit/kit_pins.h"
+#elif defined(CMESYS_GALAGINO)
+// Galagino's breadboard build (ports/esp32-galagino/galagino_pins.h): a
+// classic ESP32 DevKit, an ILI9341 without touch, 7 buttons, the DAC on GPIO25
+#include "../esp32-galagino/galagino_pins.h"
 #else
 #define LCD_HOST       SPI2_HOST
 #define PIN_LCD_SCLK   14
@@ -99,6 +103,8 @@ void draw_button(int x, int y, int w, int h, const char *label, int sc, uint16_t
 // ----------------------------------------------------------------------------
 // Touch (coordinates in the current orientation)
 // ----------------------------------------------------------------------------
+// (CYD_NO_TOUCH, the Galagino build: touch_get() is always false and the
+// menus are driven by the "Nunchuk" - its buttons - and the BOOT button)
 void xpt_init(void);
 bool xpt_read_raw(int *ra, int *rb);
 bool touch_get(int *x, int *y);
