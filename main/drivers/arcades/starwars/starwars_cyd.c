@@ -12,7 +12,8 @@
 // BOOT held 2 s: the other game. Serial: 5 coin, 1 start, space fire,
 // w/a/s/d the yoke, g the other game. On the VGA32, the PS/2 mouse is the
 // yoke once it moves (the crosshair where it points; left / right buttons
-// fire).
+// fire). On the Galagino build (buttons, no touch) the D-pad moves the
+// crosshair, which stays where it is left; FIRE fires, START is the thumb button.
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -91,8 +92,19 @@ static void input_task(void *arg)
             y = scale255(ty, 240);
             f1 = true;
         } else if (nc.ok) {
+#ifdef CYD_NO_TOUCH
+            // (the Galagino build's buttons are not a stick: the D-pad moves
+            // the crosshair, about 0.6 s across, and it stays where it is left)
+            if (nc_left(&nc)) sx = sx > 2 ? sx - 2 : 0;
+            if (nc_right(&nc)) sx = sx < 0xfd ? sx + 2 : 0xff;
+            if (nc_up(&nc)) sy = sy > 2 ? sy - 2 : 0;
+            if (nc_down(&nc)) sy = sy < 0xfd ? sy + 2 : 0xff;
+            x = sx;
+            y = sy;
+#else
             x = nc.jx;
             y = 255 - nc.jy;
+#endif
             if (!nc_combo) {
                 f1 = nc.z;
                 f3 = nc.c;

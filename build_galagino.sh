@@ -8,7 +8,10 @@
 #   dist/<machine>_galagino_app_0x10000.bin   app only, at 0x10000
 # Needs ESP-IDF 5.3 in the environment (. $IDF_PATH/export.sh).
 #   ./build_galagino.sh                 the Spectrum 48K (the menus with buttons)
-#   ./build_galagino.sh spectrum128     others (the CYD's machines)
+#   ./build_galagino.sh starwars        others (the CYD's machines; Star Wars' ROMs fit in)
+#   ROMS=external ./build_galagino.sh gauntlet indytemp roadrunn
+#                                       (their ROMs do not fit in the app's MB: from the
+#                                       microSD, copied to the flash on the first boot)
 #   ROMS=external ./build_galagino.sh   no ROMs built in (from the microSD) -> *_noroms_*
 #   LCD=st7789 ./build_galagino.sh      for an ST7789 module (not an ILI9341)
 set -e

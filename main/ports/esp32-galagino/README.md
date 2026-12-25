@@ -53,10 +53,23 @@ GPIO16 es la tira WS2812 opcional de Galagino y no se usa.
 
 Galagino monta la pantalla girada (`TFT_VFLIP`). Si la imagen sale al revés, enciende con COIN pulsado y activa «ROTATE 180».
 
+## Recreativas
+
+| Juego | ROMs | Botones |
+|---|---|---|
+| Star Wars | dentro del firmware | la cruceta mueve la mira, que se queda donde la dejas; FIRE dispara; START es el botón del pulgar. COIN: moneda y START; mantenido 2 s, el otro juego (The Empire Strikes Back, si sus ROMs están en la microSD) |
+| Gauntlet | microSD | cruceta en 8 direcciones, FIRE dispara, START magia; COIN: moneda y START |
+| Indiana Jones | microSD | cruceta, FIRE látigo, START salto; COIN: moneda y START |
+| Road Runner | microSD | cruceta (a fondo), FIRE / START saltan; COIN: moneda y START |
+
+Las ROMs de Gauntlet, Indiana Jones y Road Runner no caben en el primer MB de la flash. Van en la microSD: `roms/gauntlet.zip`, `roms/indytemp.zip`, `roms/roadrunn.zip` y la BIOS del System 1, `roms/atarisy1.zip` (los sets de MAME). En el primer arranque se copian a la flash, lo que tarda hasta un minuto («PREPARING THE ROMS»), y después ya no hace falta la tarjeta. START + FIRE también echan moneda y pulsan START.
+
 ## Compilar
 
 ```sh
 ./build_galagino.sh                  # dist/spectrum48_galagino_full.bin (en 0x0) y _app_0x10000.bin
+./build_galagino.sh starwars         # Star Wars, con las ROMs de roms/starwars/ dentro (tools/regen.sh starwars)
+ROMS=external ./build_galagino.sh gauntlet indytemp roadrunn   # ROMs desde la microSD
 LCD=st7789 ./build_galagino.sh       # pantalla ST7789
 idf.py -B build/galagino-zx48 -DBOARD=galagino -DGAME=spectrum48 build
 esptool.py --chip esp32 write_flash 0x0 dist/spectrum48_galagino_full.bin
@@ -68,4 +81,5 @@ La ROM del Spectrum va dentro del firmware si está en `roms/spectrum48/` al com
 
 - Compila, y en QEMU (ESP32) da las mismas huellas de imagen y sonido que el CYD, a 50 fps.
 - La pantalla, los botones, el DAC y la microSD no se pueden emular: falta probarlo en el montaje real.
+- Star Wars da en QEMU las mismas huellas de imagen que el del CYD. Gauntlet, Indiana Jones y Road Runner compilan, pero no se han podido probar en QEMU porque leen sus ROMs de la microSD.
 - Solo el Spectrum tiene los menús adaptados a botones. Las demás máquinas del CYD se pueden compilar con `-DBOARD=galagino` (no están probadas), pero sus frontends esperan el táctil para las zonas de las recreativas y los menús de los otros ordenadores. Allí solo valen la cruceta, FIRE, START (como el Nunchuk) y COIN (como BOOT).
