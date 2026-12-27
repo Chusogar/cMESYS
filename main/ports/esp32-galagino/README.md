@@ -36,6 +36,24 @@ El firmware usa el frontend del CYD (`<máquina>_cyd.c`) sobre el puerto del CYD
 
 GPIO16 es la tira WS2812 opcional de Galagino y no se usa.
 
+## Proyecto de Fritzing
+
+`cmesys_galagino.fzz` (`gen_fritzing.py`, a partir de `galagino_pins.h`) es este montaje en [Fritzing](https://fritzing.org/), probado con la 1.0.1. Lleva:
+
+- Una ESP32-DevKitC V4 con ESP32-WROOM-32D (38 pines).
+- El TFT ILI9341.
+- El lector microSD en el bus de la pantalla.
+- Un amplificador PAM8302 en el DAC (GPIO25): A+ al GPIO25 y A− a GND, con su altavoz.
+- Los 7 pulsadores.
+
+Las piezas van dentro del `.fzz`, así que se abre sin instalar nada. Tiene tres vistas:
+
+- Protoboard: todos los cables.
+- Esquema: etiquetas de red en cada pin.
+- PCB: las huellas, sin rutar.
+
+Las piezas y el proyecto los genera `ports/esp32s3-kit/gen_fritzing.py`.
+
 ## Controles del Spectrum
 
 | Botón | Qué hace |
