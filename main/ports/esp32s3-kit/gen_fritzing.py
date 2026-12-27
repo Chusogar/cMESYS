@@ -125,7 +125,7 @@ class Part:
         return "\n".join(out)
 
     def pin_label(self, nm):
-        return gpio(nm) if self.key == "devkit" else nm
+        return gpio(nm) if self.key in ("devkit", "esp32") else nm
 
     # --- PCB: a 0.1" pad on each breadboard pin
     def pcb_svg(self):
@@ -383,6 +383,8 @@ for i, (b, pin) in enumerate(BUTTONS):
                              (5.6 + (i % 5) * 0.7, 3.4 + (i // 5) * 0.7))
 BTN_TITLE = {"S%d" % (i + 1): b for i, (b, _) in enumerate(BUTTONS)}
 
+SKETCH_TITLE = "cMESYS ESP32-S3 kit"
+GND_LR = (0, 3)                             # the DevKit's GND pins (k-th of the name) for the breadboard wires: left, right
 COLOURS = {"5V": "#d81111", "3V3": "#f28a00", "GND": "#404040"}
 PALETTE = ["#418dd9", "#8c3b00", "#25cc35", "#ab58a2", "#bf9f00", "#00a3a3", "#e86a92", "#5555ff"]
 
@@ -489,15 +491,15 @@ def build():
         pts = [(inst, sk.pin(inst, nm, k)) for inst, nm, k in ends]
         if net == "GND":
             # the DevKit's GND for the TFT / amp / USB (J1's bottom one), the buttons chained, to J3's bottom one
-            gnd_l = (("U1", sk.pin("U1", "GND", 0)))
-            gnd_r = (("U1", sk.pin("U1", "GND", 3)))
+            gnd_l = (("U1", sk.pin("U1", "GND", GND_LR[0])))
+            gnd_r = (("U1", sk.pin("U1", "GND", GND_LR[1])))
             for inst, ci in pts:
                 if inst == "U1": continue
-                src = gnd_r if inst.startswith("S") or inst in ("AMP1", "J1") else gnd_l
-                if inst.startswith("S"):
+                src = gnd_r if INST[inst][1][0] > INST["U1"][1][0] else gnd_l
+                if inst in BTN_TITLE:
                     continue
                 sk.bb(src, (inst, ci), colour)
-            btns = [p for p in pts if p[0].startswith("S")]
+            btns = [p for p in pts if p[0] in BTN_TITLE]
             prev = gnd_r
             for inst, ci in sorted(btns, key=lambda p: (INST[p[0]][1][1], INST[p[0]][1][0])):
                 sk.bb(prev, (inst, ci), colour)
@@ -550,7 +552,7 @@ def build():
                                 "<connect connectorId='%s' modelIndex='%d' layer='%s'/>" % (we, wm, wl) for wm, we, wl in ws)))
             views.append("<%s layer='%s'><geometry z='%.3f' x='%.3f' y='%.3f'/>%s</%s>" % (
                 vtag, layer, z, x * 90, y * 90, "<connectors>%s</connectors>" % "".join(cons) if cons else "", vtag))
-        title = name if not name.startswith("S") else "S%s %s" % (name[1:], BTN_TITLE[name])
+        title = name if name not in BTN_TITLE else "S%s %s" % (name[1:], BTN_TITLE[name])
         out.append("<instance moduleIdRef='%s' modelIndex='%d' path='%s.fzp'><title>%s</title><views>%s</views></instance>" % (
             part.module_id, mi, part.module_id, escape(title), "".join(views)))
     for lm, text, x, y, left in labels:
@@ -565,7 +567,7 @@ def build():
                        mod, lm, path, escape(text), escape(text), 2.6, x, y, cons))
     fz = ["<?xml version='1.0' encoding='UTF-8'?>",
           "<module fritzingVersion='1.0.1' icon=''>",
-          "<title>cMESYS ESP32-S3 kit</title>",
+          "<title>%s</title>" % escape(SKETCH_TITLE),
           "<views>",
           "<view name='breadboardView' backgroundColor='#ffffff' gridSize='0.1in' showGrid='1' alignToGrid='1' viewFromBelow='0'/>",
           "<view name='schematicView' backgroundColor='#ffffff' gridSize='0.1in' showGrid='1' alignToGrid='1' viewFromBelow='0'/>",
@@ -574,10 +576,11 @@ def build():
           "<instances>"] + out + sk.wires + ["</instances>", "</module>"]
     return "\n".join(fz)
 
-def main():
-    dst = os.path.join(HERE, "cmesys_s3kit.fzz")
+def write(dst, title="cmesys_s3kit"):
+    """the .fzz: the sketch and every part of PARTS (used by
+    ports/esp32-galagino/gen_fritzing.py too, with its own PARTS / INST / NETS)"""
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("cmesys_s3kit.fz", build())
+        z.writestr(title + ".fz", build())
         for p in PARTS.values():
             z.writestr("part.%s.fzp" % p.module_id, p.fzp())
             z.writestr("svg.icon.%s_icon.svg" % p.module_id, p.bb_svg().replace("id='breadboard'", "id='icon'"))
@@ -587,4 +590,4 @@ def main():
     print("wrote", dst, "-", sum(len(v) for v in NETS.values()), "net ends")
 
 if __name__ == "__main__":
-    main()
+    write(os.path.join(HERE, "cmesys_s3kit.fzz"))
