@@ -10,11 +10,15 @@ Una consola portátil de componentes comerciales que ejecuta los drivers de cMES
 
 ![Circuito](wiring.svg)
 
-Hay tres dibujos y los tres salen de `kit_pins.h`, así que usan los mismos pines que el firmware:
+Hay cuatro dibujos y todos salen de `kit_pins.h`, así que usan los mismos pines que el firmware:
 
 - `wiring.svg` (`gen_wiring.py`): el circuito con los cables de señal, con los dos conectores de la DevKit en su orden real.
 - `schematic.svg` (`gen_schematic.py`): cada pin de cada módulo con la señal a la que va.
 - `cmesys_s3kit.ckt` (`gen_cirkit.py`): el proyecto para [Cirkit Designer](https://www.cirkitdesigner.com/), con todas las piezas (con su dibujo y sus pines) y los 46 cables. Se abre en Cirkit Designer como cualquier `.ckt`.
+- `cmesys_s3kit.fzz` (`gen_fritzing.py`): el proyecto para [Fritzing](https://fritzing.org/) (probado con la 1.0.1). Lleva dentro sus propias piezas, porque Fritzing no trae la DevKitC-1, el TFT ni el MAX98357A, así que se abre sin instalar nada. Tiene tres vistas:
+  - Protoboard: todos los cables (5V rojo, 3V3 naranja, GND negro).
+  - Esquema: un cable corto y una etiqueta de red en cada pin; las etiquetas con el mismo nombre son la misma red.
+  - PCB: las huellas de los módulos (pines de 0,1"), sin rutar.
 
 ## Componentes
 
@@ -146,6 +150,7 @@ El USB admite un solo dispositivo: un teclado, un ratón o un receptor con los d
 | `pico_kit.c` | La API `pico_port.h` de la RP2350 para los ordenadores de megas, que es `pico_vga32.c` adaptado a la pantalla, el USB y los botones del kit. |
 | `gen_wiring.py`, `wiring.svg` | El circuito con sus cables. |
 | `gen_schematic.py`, `schematic.svg` | El esquema de conexiones por señales. |
+| `gen_fritzing.py`, `cmesys_s3kit.fzz` | El proyecto de Fritzing: un zip con `cmesys_s3kit.fz` (las piezas colocadas, los cables y las etiquetas de red) y cada pieza del kit (`part.*.fzp` y sus dibujos `svg.<vista>.*.svg`). |
 | `gen_cirkit.py`, `cmesys_s3kit.ckt` | El proyecto de Cirkit Designer: un zip con `cirkitFile.json` (las piezas colocadas, los cables y las redes), `jsons/user_defined.json` (las piezas: dibujo, tamaño y pines) y los dibujos. |
 
 El resto es el puerto del CYD (`ports/esp32-cyd/cyd.c`): la pantalla SPI con DMA, el táctil, el menú de ajustes en NVS y el informe de cuelgues. Con un ILI9341 se usa además su secuencia de alimentación y gamma.
