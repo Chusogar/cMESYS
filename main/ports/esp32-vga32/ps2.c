@@ -7,6 +7,7 @@
 // and starts the mouse (reset, then "enable data reporting"), again when one
 // is plugged in.
 #include "ps2.h"
+#include <stdio.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -41,6 +42,9 @@ typedef struct {
     volatile bool sending, acked;
     uint8_t tx_byte, tx_parity;
     int tx_n;
+    // diagnostics: falling edges of CLK, bytes received, parity errors
+    volatile uint32_t edges, bytes, perr;
+    uint8_t parity;
 } ps2_port;
 
 static ps2_port kb = {.clk = PIN_KB_CLK, .data = PIN_KB_DATA};
@@ -62,6 +66,7 @@ static void IRAM_ATTR clk_isr(void *arg)
         }
         return;
     }
+    p->edges++;
     const int64_t now = esp_timer_get_time();
     if (now - p->last_us > 1000) p->bits = 0;      // a lost bit: start again
     p->last_us = now;
@@ -71,9 +76,14 @@ static void IRAM_ATTR clk_isr(void *arg)
     } else if (p->bits <= 8) {
         p->shift |= (uint16_t)(bit << (p->bits - 1));
     } else if (p->bits == 9) {
-        // parity (odd): not checked
+        p->parity = (uint8_t)bit;
     } else {
-        if (bit == 1) {
+        // odd parity over the 8 data bits and the parity bit: a byte with a
+        // bit misread is dropped, not taken for another key
+        const uint32_t ones = (uint32_t)__builtin_popcount(p->shift & 0xff) + p->parity;
+        if (bit == 1 && !(ones & 1)) p->perr++;
+        else if (bit == 1) {
+            p->bytes++;
             const uint32_t h = p->q_head;
             if (h - p->q_tail < RXQ) {
                 p->q[h % RXQ] = (uint8_t)p->shift;
@@ -425,14 +435,44 @@ static bool ms_enable(void)
     return true;
 }
 
+// A keyboard that has sent nothing yet: reset it (it answers FA, then AA
+// after its self-test) and turn scanning on (F4), as FabGL does: some (USB
+// ones on a PS/2 adapter, above all) send no scan codes until the host has.
+static void kb_reset(void)
+{
+    if (!port_send(&kb, 0xff)) return;
+    kb_seen = true;                         // (it acknowledged: it is there)
+    const int64_t until = esp_timer_get_time() + 1000000;
+    while (esp_timer_get_time() < until) {
+        int b = port_get(&kb);
+        if (b == 0xaa) break;
+        if (b < 0) vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    port_send(&kb, 0xf4);
+    while (port_get(&kb) >= 0) {}
+    ESP_LOGI(TAG, "keyboard reset");
+}
+
 static void ps2_task(void *arg)
 {
     (void)arg;
-    int64_t next_try = 0;
+    int64_t next_try = 0, kb_next_try = esp_timer_get_time() + 1500000, next_log = 0;
+    uint32_t logged = 0;
     for (;;) {
         int b;
         while ((b = port_get(&kb)) >= 0) kb_byte((uint8_t)b);
         const int64_t now = esp_timer_get_time();
+        if (!kb_seen && now >= kb_next_try) {
+            kb_reset();
+            kb_next_try = esp_timer_get_time() + 2000000;
+        }
+        if (now >= next_log && kb.edges + kb.perr + ms.edges != logged) {
+            ESP_LOGI(TAG, "keyboard: %u CLK edges, %u bytes, %u parity errors; mouse: %u edges, %u bytes, %u errors",
+                     (unsigned)kb.edges, (unsigned)kb.bytes, (unsigned)kb.perr, (unsigned)ms.edges,
+                     (unsigned)ms.bytes, (unsigned)ms.perr);
+            logged = kb.edges + kb.perr + ms.edges;
+            next_log = now + 5000000;
+        }
         if (!ms_on && now >= next_try) {
             ms_on = ms_enable();
             if (ms_on) {
@@ -458,11 +498,31 @@ static void ps2_task(void *arg)
     }
 }
 
-void ps2_start(void)
+// The GPIO interrupts on core 1: core 0 has the DAC's (its refill of 512
+// samples at a time) and the SD card's, which could hold a CLK edge past the
+// time its data bit is there (30-50 us); core 1 has only the emulation.
+static void isr_setup_task(void *arg)
 {
     esp_err_t e = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
     if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) ESP_LOGE(TAG, "isr service: %s", esp_err_to_name(e));
     port_init(&kb);
     port_init(&ms);
+    xTaskNotifyGive((TaskHandle_t)arg);
+    vTaskDelete(NULL);
+}
+
+void ps2_start(void)
+{
+    xTaskCreatePinnedToCore(isr_setup_task, "ps2isr", 3072, xTaskGetCurrentTaskHandle(), 20, NULL, 1);
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
     xTaskCreatePinnedToCore(ps2_task, "ps2", 3072, NULL, 11, NULL, 0);   // (above the frontends: it sleeps 5 ms)
+}
+
+bool ps2_kb_status(char *buf, size_t n)
+{
+    if (kb_seen) snprintf(buf, n, "PS/2 KEYBOARD: OK");
+    else if (kb.edges) snprintf(buf, n, "PS/2 KEYBOARD: %u CLK EDGES, %u BYTES, %u BAD", (unsigned)kb.edges,
+                                (unsigned)kb.bytes, (unsigned)kb.perr);
+    else snprintf(buf, n, "PS/2 KEYBOARD: NO SIGNAL (CLK 33, DATA 32)");
+    return kb_seen;
 }

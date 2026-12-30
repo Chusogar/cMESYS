@@ -9,6 +9,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 void ps2_start(void);
 bool ps2_mouse_touch(int *x, int *y);   // framebuffer coordinates
@@ -24,4 +25,7 @@ int ps2_next_press(void);
 uint32_t ps2_mouse_motion(int *dx, int *dy);
 int ps2_menu_char(void);                // a typed character, or -1
 void ps2_flush_keys(void);
+// The keyboard's state for the menu ("PS/2 KEYBOARD: OK", or what reaches its
+// CLK pin); true once it has answered
+bool ps2_kb_status(char *buf, size_t n);
 void vga32_pointer(bool show, int x, int y);     // (vga32.c)

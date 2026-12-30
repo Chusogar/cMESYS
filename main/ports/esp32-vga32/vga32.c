@@ -439,6 +439,14 @@ static void menu_volume(void)
     draw_button(40, 120, 240, 28, t, 1, C_WHITE, C_DGREY);
 }
 
+static void menu_kb_status(void)
+{
+    char t[56];
+    const bool ok = ps2_kb_status(t, sizeof t);
+    fill_rect(0, 226, 320, 10, C_BLACK);
+    draw_text_c(160, 226, t, 1, ok ? C_GREEN : C_RED, C_BLACK);
+}
+
 static void menu_draw(void)
 {
     set_landscape(true);
@@ -456,6 +464,7 @@ static void menu_draw(void)
     draw_text_c(160, 204, "F1 BOOT  CTRL / ALT / CURSORS THE NUNCHUK", 1, C_GREY, C_BLACK);
     draw_text_c(160, 214, "MOUSE CLICK = TOUCH", 1, C_GREY, C_BLACK);
     crash_report_draw(84);
+    menu_kb_status();
 }
 
 void run_menu(bool wait_forever)
@@ -489,6 +498,8 @@ void run_menu(bool wait_forever)
             }
         }
         touch_was = t;
+        static int tick;
+        if (++tick % 25 == 0) menu_kb_status();     // (twice a second)
         vTaskDelay(pdMS_TO_TICKS(20));
     }
     cyd_settings_save();
