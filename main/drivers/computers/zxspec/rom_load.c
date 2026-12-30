@@ -9,6 +9,7 @@
 #include <string.h>
 
 #define K16 0x4000
+#define ROM48_CRC 0xddee531fu                // MAME spectrum.zip: spectrum.rom
 
 static const char *const *sets;
 
@@ -63,7 +64,12 @@ bool zx_rom_load_model(int model)
     sets = model == ZX_SPEC48 ? s48 : model == ZX_SPEC128 ? s128 : model == ZX_PLUS3 ? sp3
          : model == ZX_PENTAGON ? spent : model == ZX_PENTAGON1024 ? s1024 : sscorp;
 
-    uint8_t *rom48 = find(rom48_names, K16), *rom128 = NULL;
+    // the 48K BASIC: MAME's spectrum.rom by its CRC first (in spectrum.zip, or
+    // any .zip of the ROM folders, whatever the file is called there), then by name
+    uint32_t n48 = 0;
+    uint8_t *rom48 = romfs_get(sets, "spectrum.rom", ROM48_CRC, 0, &n48), *rom128 = NULL;
+    if (rom48 && n48 < K16) { free(rom48); rom48 = NULL; }
+    if (!rom48) rom48 = find(rom48_names, K16);
     uint32_t bytes = 0;
     int rom48_bank = 1;                               // the 48K BASIC in the banked ROMs
     if (model == ZX_SPEC128) {
@@ -133,7 +139,7 @@ bool zx_rom_load_model(int model)
     if (!rom48 && rom128 && (rom48 = (uint8_t *)malloc(K16)) != NULL)   // (a buffer of its own)
         memcpy(rom48, rom128 + rom48_bank * K16, K16);
     if (!rom48) {
-        romfs_missing(sets, "spectrum.rom (16 KB)");
+        romfs_missing(sets, "spectrum.rom (16 KB: MAME spectrum.zip, or roms/spectrum48/)");
         return false;
     }
     zx_rom48 = rom48;
