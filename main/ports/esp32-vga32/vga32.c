@@ -130,13 +130,6 @@ void vga32_pointer(bool show, int x, int y)
     xSemaphoreGive(fb_lock);
 }
 
-// (x, y) of the current orientation -> the framebuffer's
-static inline void to_fb(int x, int y, int *fx, int *fy)
-{
-    if (landscape) *fx = x, *fy = y;
-    else *fx = y, *fy = VGA_H - 1 - x;
-}
-
 void lcd_init(void) {}
 
 uint16_t *lcd_get_buf(void)
@@ -148,32 +141,84 @@ uint16_t *lcd_get_buf(void)
 
 void lcd_flush(void) {}
 
+// Four pixels of the framebuffer's row, fx a multiple of 4, as one 32-bit word
+// (the DMA's byte order 2, 3, 0, 1: VGA_FBI): a quarter of the stores, which
+// the ESP32's PSRAM workaround (-mfix-esp32-psram-cache-issue) makes dear.
+static inline uint32_t vga_word(uint16_t p0, uint16_t p1, uint16_t p2, uint16_t p3)
+{
+    return (uint32_t)vga_px(p2) | ((uint32_t)vga_px(p3) << 8) | ((uint32_t)vga_px(p0) << 16) |
+           ((uint32_t)vga_px(p1) << 24);
+}
+
+// The CYD's lcd_blit waits for its SPI DMA, so its video task leaves the core
+// to the lower-priority ones (input) meanwhile; here the copy is the CPU's,
+// so the caller sleeps a tick every few milliseconds of copying instead.
+static void blit_yield(void)
+{
+    static int64_t last_sleep;
+    const int64_t now = esp_timer_get_time();
+    if (now - last_sleep > 10000) {
+        vTaskDelay(1);
+        last_sleep = esp_timer_get_time();
+    }
+}
+
+static void blit_landscape(int x, int y, int w, int h, const uint16_t *buf)
+{
+    for (int j = 0; j < h; j++) {
+        const int yy = y + j;
+        if ((unsigned)yy >= VGA_H) continue;
+        const uint16_t *s = buf + j * w;
+        uint8_t *row = vga_fb + yy * VGA_W;
+        int i = 0, xx = x;
+        if (xx < 0) i = -xx, xx = 0;
+        const int end = x + w < VGA_W ? x + w : VGA_W;        // (one past the last column)
+        for (; (xx & 3) && xx < end; i++, xx++) row[xx ^ 2] = vga_px(s[i]);
+        uint32_t *d = (uint32_t *)(row + xx);
+        for (; xx + 4 <= end; i += 4, xx += 4) *d++ = vga_word(s[i], s[i + 1], s[i + 2], s[i + 3]);
+        for (; xx < end; i++, xx++) row[xx ^ 2] = vga_px(s[i]);
+    }
+}
+
+// Portrait (the CYD's top on the monitor's left): source row y + j is the
+// framebuffer's column y + j, source column x + i its row VGA_H - 1 - (x + i);
+// four source rows at a time make a word of each framebuffer row.
+static void blit_portrait(int x, int y, int w, int h, const uint16_t *buf)
+{
+    int j = 0;
+    for (; j < h && ((y + j) & 3); j++)
+        for (int i = 0; i < w; i++) {
+            const int fx = y + j, fy = VGA_H - 1 - (x + i);
+            if ((unsigned)fx < VGA_W && (unsigned)fy < VGA_H) vga_fb[VGA_FBI(fx, fy)] = vga_px(buf[j * w + i]);
+        }
+    for (; j + 4 <= h; j += 4) {
+        const int fx = y + j;
+        if ((unsigned)fx >= VGA_W) continue;
+        const uint16_t *s0 = buf + j * w, *s1 = s0 + w, *s2 = s1 + w, *s3 = s2 + w;
+        for (int i = 0; i < w; i++) {
+            const int fy = VGA_H - 1 - (x + i);
+            if ((unsigned)fy >= VGA_H) continue;
+            *(uint32_t *)(vga_fb + fy * VGA_W + fx) = vga_word(s0[i], s1[i], s2[i], s3[i]);
+        }
+    }
+    for (; j < h; j++)
+        for (int i = 0; i < w; i++) {
+            const int fx = y + j, fy = VGA_H - 1 - (x + i);
+            if ((unsigned)fx < VGA_W && (unsigned)fy < VGA_H) vga_fb[VGA_FBI(fx, fy)] = vga_px(buf[j * w + i]);
+        }
+}
+
 void lcd_blit(int x, int y, int w, int h, uint16_t *buf)
 {
     if (!vga_fb || w <= 0 || h <= 0) return;
     xSemaphoreTake(fb_lock, portMAX_DELAY);
     const bool had = cur_on;
     cursor_hide();
-    if (landscape) {
-        for (int j = 0; j < h; j++) {
-            const int yy = y + j;
-            if ((unsigned)yy >= VGA_H) continue;
-            const uint16_t *s = buf + j * w;
-            uint8_t *row = vga_fb + yy * VGA_W;
-            int i = 0, xx = x;
-            if (xx < 0) i = -xx, xx = 0;
-            for (; i < w && xx < VGA_W; i++, xx++) row[xx ^ 2] = vga_px(s[i]);
-        }
-    } else {
-        for (int j = 0; j < h; j++)
-            for (int i = 0; i < w; i++) {
-                int fx, fy;
-                to_fb(x + i, y + j, &fx, &fy);
-                if ((unsigned)fx < VGA_W && (unsigned)fy < VGA_H) vga_fb[VGA_FBI(fx, fy)] = vga_px(buf[j * w + i]);
-            }
-    }
+    if (landscape) blit_landscape(x, y, w, h, buf);
+    else blit_portrait(x, y, w, h, buf);
     if (had) cursor_draw();
     xSemaphoreGive(fb_lock);
+    blit_yield();
 }
 
 void set_landscape(bool on)

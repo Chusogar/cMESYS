@@ -39,7 +39,7 @@
 #include "zxspec_core.h"
 #include "rom_data.h"
 #include "zxspec_sd.h"
-#include "font5x7.h"
+#include "../../../ports/esp32-cyd/font5x7.h"
 
 #ifndef ZX_MODEL
 #define ZX_MODEL ZX_SPEC48
@@ -338,6 +338,13 @@ static void run_media_menu(void)
     }
 }
 
+// The keys typed (the serial port, the TTGO VGA32's PS/2 keyboard): a queue
+#define TQ 64
+static uint8_t tq[TQ];
+static uint32_t tq_head, tq_tail;
+static int tq_key = -1;
+static int64_t tq_until;
+
 static void input_task(void *arg)
 {
     (void)arg;
@@ -523,8 +530,23 @@ static void input_task(void *arg)
                 { ' ', ZXK_SPACE }, { '\r', ZXK_ENTER }, { '\n', ZXK_ENTER },
             };
             for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
-                if (map[i].c == (char)ch) { PRESS(map[i].k); break; }
+                if (map[i].c == (char)ch) {
+                    if (tq_head - tq_tail < TQ) tq[tq_head++ % TQ] = (uint8_t)map[i].k;
+                    break;
+                }
         }
+        // the typed keys one at a time: each held 60 ms (the ROM scans the
+        // keyboard 50 times a second, the emulation copies it once a frame),
+        // then 40 ms up, so that the same key twice is seen twice
+        if (tq_key >= 0 && now >= tq_until) {
+            tq_key = -1;
+            tq_until = now + 40000;
+        }
+        if (tq_key < 0 && now >= tq_until && tq_tail != tq_head) {
+            tq_key = tq[tq_tail++ % TQ];
+            tq_until = now + 60000;
+        }
+        if (tq_key >= 0) PRESS(tq_key);
 #undef PRESS
 #ifdef CYD_HEADLESS_TEST
         memset(k, 0xff, sizeof k);
