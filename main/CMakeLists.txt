@@ -51,8 +51,10 @@ set(PP drivers/arcades/polepos)
 idf_build_get_property(BOARD BOARD)
 if(BOARD STREQUAL "vga32")
     # LilyGO TTGO VGA32: the same frontends (<machine>_cyd.c) on its own cyd.h
-    set(PORT ports/esp32-vga32/vga32.c ports/esp32-vga32/vga.c ports/esp32-vga32/ps2.c ports/esp32-cyd/dac_audio.c)
+    set(PORT ports/esp32-vga32/vga32.c ports/esp32-vga32/vga.c ports/esp32-vga32/ps2.c ports/esp32-vga32/ps2_ulp.c
+             ports/esp32-cyd/dac_audio.c)
     set(PORT_INC ports/esp32-vga32)
+    set(PORT_REQ ulp)                     # the PS/2 keyboard on the ULP (ps2_ulp.c)
     set(PORT_DEFS CMESYS_VGA32 DAC_AUDIO_CHAN_MASK=DAC_CHANNEL_MASK_CH0
                   PIN_SD_CS=13 PIN_SD_SCK=14 PIN_SD_MOSI=12 PIN_SD_MISO=2)
 elseif(BOARD STREQUAL "s3kit")
