@@ -423,6 +423,13 @@ static uint8_t *zip_read(const zent *z, uint32_t *len)
     return out;
 }
 
+// An entry's name without the folders it is in inside the .zip ("spectrum/spectrum.rom")
+static const char *zip_base(const char *n)
+{
+    const char *b = strrchr(n, '/');
+    return b ? b + 1 : n;
+}
+
 // An entry of the cached .zip: by CRC first, then by name.
 static uint8_t *zip_find(const char *name, uint32_t crc, uint32_t *len)
 {
@@ -430,7 +437,7 @@ static uint8_t *zip_find(const char *name, uint32_t crc, uint32_t *len)
         for (int i = 0; i < zc.n; i++)
             if (zc.e[i].crc == crc) return zip_read(&zc.e[i], len);
     for (int i = 0; i < zc.n; i++)
-        if (same_name(zc.e[i].name, name)) {
+        if (same_name(zip_base(zc.e[i].name), name)) {
             if (crc) fprintf(stderr, "romfs: %s in %s has CRC %08x, expected %08x\n", name, zc.path,
                             (unsigned)zc.e[i].crc, (unsigned)crc);
             return zip_read(&zc.e[i], len);
