@@ -12,3 +12,13 @@ CONFIG_SPIRAM_IGNORE_NOTFOUND=y
 CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+# The PS/2 keyboard read by the ULP coprocessor (ports/esp32-vga32/ps2_ulp.c),
+# as ESPectrum does through FabGL: its program and ring in the first 1 KB of
+# the RTC slow memory.
+CONFIG_ULP_COPROC_ENABLED=y
+CONFIG_ULP_COPROC_TYPE_FSM=y
+CONFIG_ULP_COPROC_RESERVE_MEM=1024
+# As ESPectrum: no workaround for the rev. 0/1 ESP32's PSRAM cache bug (a memw
+# after every store, in all the code: some 45% of the emulation's time in
+# QEMU). Turn it back on (y) if a machine whose RAM is in the PSRAM goes wrong.
+# CONFIG_SPIRAM_CACHE_WORKAROUND is not set

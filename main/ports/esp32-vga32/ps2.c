@@ -22,6 +22,7 @@
 #include "cyd.h"
 #include "nunchuk.h"
 #include "vga.h"
+#include "ps2_ulp.h"
 
 static const char *TAG = "ps2";
 
@@ -48,6 +49,7 @@ typedef struct {
 } ps2_port;
 
 static ps2_port kb = {.clk = PIN_KB_CLK, .data = PIN_KB_DATA};
+static bool kb_ulp;                         // the keyboard's port on the ULP (ps2_ulp.c), as ESPectrum / FabGL
 static ps2_port ms = {.clk = PIN_MOUSE_CLK, .data = PIN_MOUSE_DATA};
 
 static void IRAM_ATTR clk_isr(void *arg)
@@ -98,6 +100,11 @@ static void IRAM_ATTR clk_isr(void *arg)
 
 static int port_get(ps2_port *p)
 {
+    if (p == &kb && kb_ulp) {
+        const int b = ps2_ulp_get();
+        if (b >= 0) kb.bytes++;
+        return b;
+    }
     if (p->q_tail == p->q_head) return -1;
     const uint8_t b = p->q[p->q_tail % RXQ];
     p->q_tail++;
@@ -120,6 +127,7 @@ static void port_init(ps2_port *p)
 // Host -> device: one byte; true if the device acknowledged it
 static bool port_send(ps2_port *p, uint8_t b)
 {
+    if (p == &kb && kb_ulp) return ps2_ulp_send(b);
     int ones = 0;
     for (int i = 0; i < 8; i++) ones += (b >> i) & 1;
     p->tx_byte = b;
@@ -458,6 +466,17 @@ static void ps2_task(void *arg)
     (void)arg;
     int64_t next_try = 0, kb_next_try = esp_timer_get_time() + 1500000, next_log = 0;
     uint32_t logged = 0;
+    if (kb_ulp) {
+        // the ULP's heartbeat must move (every ~1 ms while it waits): if it
+        // does not, the keyboard goes back to the GPIO interrupts
+        const uint32_t b0 = ps2_ulp_beat();
+        vTaskDelay(pdMS_TO_TICKS(300));
+        if (ps2_ulp_beat() == b0) {
+            ESP_LOGW(TAG, "the ULP does not run: keyboard on the GPIO interrupts");
+            kb_ulp = false;
+            port_init(&kb);                 // (gpio_config takes the pins back from the RTC)
+        }
+    }
     for (;;) {
         int b;
         while ((b = port_get(&kb)) >= 0) kb_byte((uint8_t)b);
@@ -466,9 +485,18 @@ static void ps2_task(void *arg)
             kb_reset();
             kb_next_try = esp_timer_get_time() + 2000000;
         }
+        if (kb_ulp) {
+            uint32_t uok, ubad;
+            ps2_ulp_counts(&uok, &ubad);
+            kb.perr = ubad;
+            kb.edges = uok * 11;               // (the ULP counts no edges: 11 a frame)
+        }
         if (now >= next_log && kb.edges + kb.perr + ms.edges != logged) {
-            ESP_LOGI(TAG, "keyboard: %u CLK edges, %u bytes, %u parity errors; mouse: %u edges, %u bytes, %u errors",
-                     (unsigned)kb.edges, (unsigned)kb.bytes, (unsigned)kb.perr, (unsigned)ms.edges,
+            uint32_t uok = 0, ubad = 0;
+            if (kb_ulp) ps2_ulp_counts(&uok, &ubad);
+            ESP_LOGI(TAG, "keyboard%s: %u CLK edges, %u bytes, %u errors (ULP: %u frames, %u bad, beat %u); mouse: %u edges, "
+                     "%u bytes, %u errors", kb_ulp ? " (ULP)" : "", (unsigned)kb.edges, (unsigned)kb.bytes,
+                     (unsigned)kb.perr, (unsigned)uok, (unsigned)ubad, (unsigned)ps2_ulp_beat(), (unsigned)ms.edges,
                      (unsigned)ms.bytes, (unsigned)ms.perr);
             logged = kb.edges + kb.perr + ms.edges;
             next_log = now + 5000000;
@@ -505,7 +533,7 @@ static void isr_setup_task(void *arg)
 {
     esp_err_t e = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
     if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) ESP_LOGE(TAG, "isr service: %s", esp_err_to_name(e));
-    port_init(&kb);
+    if (!kb_ulp) port_init(&kb);            // (the ULP's otherwise)
     port_init(&ms);
     xTaskNotifyGive((TaskHandle_t)arg);
     vTaskDelete(NULL);
@@ -513,6 +541,8 @@ static void isr_setup_task(void *arg)
 
 void ps2_start(void)
 {
+    kb_ulp = ps2_ulp_start(PIN_KB_CLK, PIN_KB_DATA);
+    if (!kb_ulp) ESP_LOGW(TAG, "keyboard on the GPIO interrupts (no ULP)");
     xTaskCreatePinnedToCore(isr_setup_task, "ps2isr", 3072, xTaskGetCurrentTaskHandle(), 20, NULL, 1);
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
     xTaskCreatePinnedToCore(ps2_task, "ps2", 3072, NULL, 11, NULL, 0);   // (above the frontends: it sleeps 5 ms)
@@ -520,6 +550,24 @@ void ps2_start(void)
 
 bool ps2_kb_status(char *buf, size_t n)
 {
+    if (kb_ulp) {
+        uint32_t ok, bad;
+        ps2_ulp_counts(&ok, &bad);
+        static uint32_t beat0;
+        static int64_t t0;
+        const int64_t now = esp_timer_get_time();
+        static bool alive;
+        if (now - t0 > 400000) {            // (the heartbeat counts while it waits)
+            const uint32_t b = ps2_ulp_beat();
+            alive = b != beat0;
+            beat0 = b;
+            t0 = now;
+        }
+        if (kb_seen) snprintf(buf, n, "PS/2 KEYBOARD: OK (ULP)");
+        else if (ok || bad) snprintf(buf, n, "PS/2 KEYBOARD (ULP): %u FRAMES, %u BAD", (unsigned)ok, (unsigned)bad);
+        else snprintf(buf, n, alive ? "PS/2 KEYBOARD: NO DATA (ULP OK; CLK 33, DATA 32)" : "PS/2 KEYBOARD: ULP STOPPED");
+        return kb_seen;
+    }
     if (kb_seen) snprintf(buf, n, "PS/2 KEYBOARD: OK");
     else if (kb.edges) snprintf(buf, n, "PS/2 KEYBOARD: %u CLK EDGES, %u BYTES, %u BAD", (unsigned)kb.edges,
                                 (unsigned)kb.bytes, (unsigned)kb.perr);
