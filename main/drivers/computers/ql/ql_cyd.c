@@ -30,6 +30,7 @@
 #include "driver/uart.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
 #include "esp_log.h"
 #include "cyd.h"
 #include "m68k.h"
@@ -533,10 +534,25 @@ void app_main(void)
     cyd_boot(&info);
 
     uint8_t *ram[QL_RAM_BLOCKS];
+#if CONFIG_SPIRAM
+    // the TTGO VGA32: its framebuffer leaves no room for the 4 blocks in the
+    // internal RAM; those that do not fit go to the PSRAM, the busiest first
+    // inside (1: QDOS's system variables at $28000; 0: the screen)
+    static const int order[QL_RAM_BLOCKS] = {1, 0, 2, 3};
+    for (int k = 0; k < QL_RAM_BLOCKS; k++) {
+        const int i = order[k];
+        ram[i] = heap_caps_malloc(0x8000, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!ram[i]) ram[i] = heap_caps_malloc(0x8000, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!ram[i]) ram[i] = must_alloc(0x8000, "RAM");
+        memset(ram[i], 0, 0x8000);
+        ESP_LOGI(TAG, "RAM $%05X: %s", 0x20000 + i * 0x8000, esp_ptr_external_ram(ram[i]) ? "PSRAM" : "internal");
+    }
+#else
     for (int i = 0; i < QL_RAM_BLOCKS; i++) {
         ram[i] = must_alloc(0x8000, "RAM");
         memset(ram[i], 0, 0x8000);
     }
+#endif
     if (!ql_rom_load()) cyd_rom_error();
     ql_init(ql_rom, ql_ipc_rom, ram, 0);
 #if CONFIG_SPIRAM
