@@ -424,17 +424,30 @@ static void ms_packet(void)
     vga32_pointer(true, ms_x, ms_y);
 }
 
+// The mouse's port can have the keyboard (the two connectors are alike):
+// after the reset a mouse sends its ID (00) right behind AA, a keyboard none.
+static bool kb_on_ms;
+
 static bool ms_enable(void)
 {
-    // reset (it answers FA AA 00), then data reporting on (FA)
+    // reset (a mouse answers FA AA 00, a keyboard FA AA), then reporting /
+    // scanning on (FA)
     if (!port_send(&ms, 0xff)) return false;
-    const int64_t until = esp_timer_get_time() + 1000000;
+    int64_t until = esp_timer_get_time() + 1000000;
+    bool aa = false;
     while (esp_timer_get_time() < until) {
         int b = port_get(&ms);
-        if (b == 0xaa) break;
+        if (b == 0xaa) { aa = true; break; }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
-    vTaskDelay(pdMS_TO_TICKS(20));
+    bool id = false;
+    until = esp_timer_get_time() + 150000;
+    while (aa && esp_timer_get_time() < until) {
+        int b = port_get(&ms);
+        if (b == 0x00) { id = true; break; }
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    kb_on_ms = aa && !id;
     while (port_get(&ms) >= 0) {}
     if (!port_send(&ms, 0xf4)) return false;
     vTaskDelay(pdMS_TO_TICKS(20));
@@ -503,13 +516,24 @@ static void ps2_task(void *arg)
         }
         if (!ms_on && now >= next_try) {
             ms_on = ms_enable();
-            if (ms_on) {
+            if (ms_on && kb_on_ms) {
+                ESP_LOGI(TAG, "a keyboard on the mouse's port (CLK 26, DATA 27)");
+                kb_seen = true;
+            } else if (ms_on) {
                 ESP_LOGI(TAG, "mouse on");
                 vga32_pointer(true, ms_x, ms_y);
             }
             next_try = now + 3000000;
         }
-        while ((b = port_get(&ms)) >= 0) {
+        while (kb_on_ms && ms_on && (b = port_get(&ms)) >= 0) {
+            if (b == 0xaa) {                // plugged in again: what is it now?
+                ms_on = kb_on_ms = false;
+                next_try = 0;
+                break;
+            }
+            kb_byte((uint8_t)b);
+        }
+        while (!kb_on_ms && (b = port_get(&ms)) >= 0) {
             if (ms_on && npkt == 0 && b == 0xaa) {     // plugged in again
                 ms_on = false;
                 next_try = 0;
@@ -550,6 +574,10 @@ void ps2_start(void)
 
 bool ps2_kb_status(char *buf, size_t n)
 {
+    if (kb_on_ms && ms_on) {
+        snprintf(buf, n, "PS/2 KEYBOARD: OK (MOUSE PORT, CLK 26)");
+        return true;
+    }
     if (kb_ulp) {
         uint32_t ok, bad;
         ps2_ulp_counts(&ok, &bad);
