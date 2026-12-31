@@ -162,7 +162,9 @@ extern void cpu_instr_callback(unsigned int pc);
  * access a word or longword at an odd address.
  * NOTE: This is only emulated properly for 68000 mode.
  */
+#ifndef M68K_EMULATE_ADDRESS_ERROR           /* (a game's m68k_game_conf.h can turn it off) */
 #define M68K_EMULATE_ADDRESS_ERROR  OPT_ON
+#endif
 
 
 /* Turn ON to enable logging of illegal instruction calls.
@@ -198,9 +200,11 @@ extern void cpu_instr_callback(unsigned int pc);
 
 #endif /* M68K_COMPILE_FOR_MAME */
 
+#ifndef m68k_read_memory_8                    /* (a game's m68k_game_conf.h can inline its own) */
 #define m68k_read_memory_8(A) cpu_read_byte(A)
 #define m68k_read_memory_16(A) cpu_read_word(A)
 #define m68k_read_memory_32(A) cpu_read_long(A)
+#endif
 
 #define m68k_read_disassembler_16(A) cpu_read_word_dasm(A)
 #define m68k_read_disassembler_32(A) cpu_read_long_dasm(A)

@@ -206,6 +206,10 @@ static void QL_HOT on_cycles(int cycles)
 // ---------------------------------------------------------------------------
 // 68008 memory
 // ---------------------------------------------------------------------------
+// the inline reads' copy of q.ram / q.rom (ql_fastmem.h)
+uint8_t *ql_fm_ram[QL_RAM_BLOCKS];
+const uint8_t *ql_fm_rom;
+
 static inline uint8_t *ram_ptr(uint32_t a)      // a in $20000-$3FFFF
 {
     a -= 0x20000;
@@ -338,10 +342,11 @@ void ql_init(const uint8_t *rom, const uint8_t *ipc, uint8_t *const ram[QL_RAM_B
 {
     memset(&q, 0, sizeof q);
     q.xend = 0x40000;
-    q.amask = 0xfffff;
+    q.amask = 0xfffff;                  // (= QL_FM_AMASK, ql_fastmem.h)
     q.rom = rom;
+    ql_fm_rom = rom;
     q.ipc_rom = ipc;
-    for (int i = 0; i < QL_RAM_BLOCKS; i++) q.ram[i] = ram[i];
+    for (int i = 0; i < QL_RAM_BLOCKS; i++) q.ram[i] = ql_fm_ram[i] = ram[i];
 
     mcs48_init(&q.ipc, MCS48_I8749, ipc);
     q.ipc.port_in = ipc_port_in;
